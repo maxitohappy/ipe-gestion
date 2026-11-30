@@ -1,6 +1,6 @@
 // Interfaz: carga del Excel, pestañas, documentos Word (memos y devoluciones) e historiales.
 (function () {
-  const { format: fmt, parser, memo, devoluciones, resumen, movimientos, extraccion, lectura } = window.IPE;
+  const { format: fmt, parser, memo, devoluciones, resumen, movimientos, extraccion, lectura, actualizacion } = window.IPE;
   const $ = (id) => document.getElementById(id);
   const CONFIG_KEY = 'ipe-config';
   const HIST_KEY = 'ipe-historial';
@@ -67,7 +67,7 @@
       const detalle = evaluadas.map((h) => `"${h.nombre}" (faltan: ${h.faltan.join(', ')})`).join('; ');
       throw new Error(`Ninguna hoja del Excel "${file.name}" tiene la estructura IPE. Hojas revisadas: ${detalle}.`);
     }
-    return { buf, nombreArchivo: file.name, elegida, candidatas, cache: {} };
+    return { buf, nombreArchivo: file.name, elegida, candidatas, hojas, cache: {} };
   }
 
   /** Lectura completa de una sola hoja (los libros pueden traer hojas con más de un millón de filas). */
@@ -825,6 +825,155 @@
     });
   }
 
+  // ---------- actualizar "Gestión realizada" desde el Excel de un responsable ----------
+  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const act = { destino: null, origen: null, res: null };
+
+  /** Hojas del libro que tienen las columnas indicadas (según sus primeras filas). */
+  function hojasCon(libro, claves) {
+    return libro.hojas.filter((h) => {
+      const c = parser.columnas(h.inicio);
+      return c && claves.every((k) => c[k] !== undefined);
+    }).map((h) => h.nombre);
+  }
+
+  /** Hoja completa con la fila y columna reales de Excel (necesarias para escribir en el archivo). */
+  function leerRegistros(libro, nombre) {
+    libro.registros = libro.registros || {};
+    if (!libro.registros[nombre]) {
+      const wb = XLSX.read(libro.buf, { dense: true, sheets: nombre });
+      const ws = wb.Sheets[nombre];
+      const rango = XLSX.utils.decode_range(ws['!ref']);
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+      libro.registros[nombre] = actualizacion.registros(aoa, parser.parseAoa(aoa), { fila: rango.s.r, col: rango.s.c });
+    }
+    return libro.registros[nombre];
+  }
+
+  async function cargarArchivoAct(tipo, file) {
+    act[tipo] = null;
+    act.res = null;
+    $('act-resultado').hidden = true;
+    if (!file) return;
+    if (!/\.xls[xm]$/i.test(file.name)) {
+      $('act-estado').innerHTML = `<span style="color:var(--danger)">"${esc(file.name)}" debe ser un Excel .xlsx o .xlsm.</span>`;
+      return;
+    }
+    $('act-estado').textContent = MSG_LEYENDO;
+    await pausa();
+    try {
+      const libro = await leerLibro(file);
+      const claves = tipo === 'destino' ? ['responsable', 'gestion'] : ['gestion'];
+      const hojas = hojasCon(libro, claves);
+      if (!hojas.length) {
+        throw new Error(`"${file.name}" no tiene una hoja con las columnas ${tipo === 'destino' ? 'Responsable y ' : ''}Gestión realizada.`);
+      }
+      // Hoja por defecto: la que la app elegiría como hoja de trabajo, si sirve; si no, la primera que sirva.
+      const nombre = hojas.includes(libro.elegida.nombre) ? libro.elegida.nombre : hojas[0];
+      act[tipo] = { file, libro, hojas, hoja: nombre };
+      if (tipo === 'destino') {
+        $('act-hoja').innerHTML = hojas.map((h) => `<option value="${esc(h)}" ${h === nombre ? 'selected' : ''}>${esc(h)}</option>`).join('');
+        $('act-hoja-wrap').hidden = false;
+      }
+      $('act-estado').textContent = '';
+      revisarAct(true);
+    } catch (err) {
+      console.error(err);
+      $('act-estado').innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`;
+    }
+  }
+
+  /** Empareja ambos Excel y muestra los cambios. elegirResponsable: proponer el del Excel actualizado. */
+  function revisarAct(elegirResponsable) {
+    act.res = null;
+    $('act-resultado').hidden = true;
+    if (!act.destino || !act.origen) {
+      $('act-estado').textContent = act.destino ? 'Ahora selecciona el Excel actualizado (2).' : act.origen ? 'Ahora selecciona el Excel por actualizar (1).' : '';
+      return;
+    }
+    try {
+      const D = leerRegistros(act.destino.libro, act.destino.hoja);
+      const O = leerRegistros(act.origen.libro, act.origen.hoja);
+      const lista = actualizacion.responsables(D.rows);
+      if (!lista.length) throw new Error(`La hoja "${act.destino.hoja}" no tiene responsables en la columna Responsable.`);
+      const previo = $('act-resp').value;
+      let elegido = previo && lista.some((r) => r.nombre === previo) ? previo : lista[0].nombre;
+      if (elegirResponsable) {
+        const delOrigen = actualizacion.responsables(O.rows)[0];
+        const enDestino = delOrigen && lista.find((r) => actualizacion.normNombre(r.nombre) === actualizacion.normNombre(delOrigen.nombre));
+        if (enDestino) elegido = enDestino.nombre;
+      }
+      $('act-resp').innerHTML = lista.map((r) => `<option value="${esc(r.nombre)}" ${r.nombre === elegido ? 'selected' : ''}>${esc(r.nombre)} (${r.n})</option>`).join('');
+      $('act-resp-wrap').hidden = false;
+
+      const res = actualizacion.emparejar(D.rows, O.rows, elegido);
+      act.res = { ...res, col: D.col, responsable: elegido };
+      renderAct();
+    } catch (err) {
+      console.error(err);
+      $('act-estado').innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`;
+    }
+  }
+
+  function renderAct() {
+    const r = act.res;
+    const fila = (x) => x.destino || x;
+    const doc = (x) => `${esc(fila(x).doc)} ${esc(fila(x).nro)}`;
+    const lista = (titulo, items, nota) => (items.length
+      ? `<p><b>${items.length}</b> ${titulo}${nota ? ` ${nota}` : ''}: ${items.map((x) => `fila ${fila(x).fila} (${esc(fila(x).razon)}, ${doc(x)})`).join('; ')}.</p>`
+      : '');
+    $('act-resumen').innerHTML =
+      `<p><b>${r.cambios.length}</b> de ${r.total} registros de <b>${esc(r.responsable)}</b> se actualizarán en la columna ${r.col} ("Gestión realizada") de la hoja "${esc(act.destino.hoja)}".` +
+      `${r.iguales.length ? ` ${r.iguales.length} ya estaban al día.` : ''}</p>` +
+      lista('no están en el Excel actualizado y quedan como estaban', r.sinPar) +
+      lista('tienen el mismo documento repetido sin poder distinguirlo por comprobante y quedan como estaban', r.ambiguos) +
+      lista('tienen la Gestión realizada vacía en el Excel actualizado y quedan como estaban', r.vacios);
+    $('act-resumen').className = `notice ${r.sinPar.length || r.ambiguos.length || r.vacios.length ? '' : 'ok-notice'}`;
+    $('act-tabla').innerHTML = r.cambios.length
+      ? `<table><thead><tr><th class="n">Fila</th><th>Empresa</th><th>Documento</th><th>Último paso antes</th><th>Último paso actualizado</th></tr></thead><tbody>${
+        r.cambios.map((c) => `<tr><td class="n">${c.destino.fila}</td><td>${esc(c.destino.razon)}</td><td>${doc(c)}</td>` +
+          `<td>${esc(parser.ultimaGestion(c.antes)) || '<span class="muted">(vacío)</span>'}</td><td title="${esc(c.nuevo)}">${esc(parser.ultimaGestion(c.nuevo))}</td></tr>`).join('')
+      }</tbody></table>`
+      : '';
+    $('act-descargar').disabled = $('act-usar').disabled = !r.cambios.length;
+    $('act-estado').textContent = '';
+    $('act-resultado').hidden = false;
+  }
+
+  /** Escribe los cambios en una copia del Excel original (conserva hojas, formato y fórmulas). */
+  async function generarAct() {
+    const r = act.res;
+    const zip = new PizZip(act.destino.libro.buf);
+    const ruta = actualizacion.rutaHoja(zip.file('xl/workbook.xml').asText(), zip.file('xl/_rels/workbook.xml.rels').asText(), act.destino.hoja);
+    const hoja = zip.file(ruta);
+    if (!hoja) throw new Error(`No se encontró el archivo interno de la hoja "${act.destino.hoja}".`);
+    const w = actualizacion.escribirCeldas(hoja.asText(), r.cambios.map((c) => ({ fila: c.destino.fila, col: r.col, valor: c.nuevo })));
+    if (w.faltantes.length) throw new Error(`No se encontraron en la hoja las filas ${w.faltantes.join(', ')}.`);
+    zip.file(ruta, w.xml);
+    const blob = zip.generate({ type: 'blob', compression: 'DEFLATE', mimeType: XLSX_MIME });
+    const base = act.destino.file.name.replace(/\.xls[xm]$/i, '');
+    const ext = (act.destino.file.name.match(/\.xls[xm]$/i) || ['.xlsx'])[0];
+    const nombre = `${base} - Gestión actualizada ${r.responsable} ${hoyISO()}${ext}`;
+    saveAs(blob, nombre);
+    return new File([blob], nombre, { type: XLSX_MIME });
+  }
+
+  async function descargarAct(cargar) {
+    $('act-estado').textContent = 'Generando el Excel actualizado…';
+    await pausa();
+    try {
+      const file = await generarAct();
+      $('act-estado').innerHTML = `<span class="ok">✔</span> Se descargó "${esc(file.name)}" con ${act.res.cambios.length} registros actualizados.`;
+      if (cargar) {
+        $('carga').scrollIntoView({ behavior: 'smooth' });
+        await handleFile(file);
+      }
+    } catch (err) {
+      console.error(err);
+      $('act-estado').innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`;
+    }
+  }
+
   function init() {
     const local = location.protocol === 'file:';
     $('modo-local').hidden = !local;
@@ -841,6 +990,13 @@
       document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
       document.querySelectorAll('.tab').forEach((t) => { t.hidden = t.id !== `tab-${b.dataset.tab}`; });
     }));
+
+    $('act-destino').addEventListener('change', (e) => cargarArchivoAct('destino', e.target.files[0]));
+    $('act-origen').addEventListener('change', (e) => cargarArchivoAct('origen', e.target.files[0]));
+    $('act-hoja').addEventListener('change', (e) => { act.destino.hoja = e.target.value; revisarAct(false); });
+    $('act-resp').addEventListener('change', () => revisarAct(false));
+    $('act-descargar').addEventListener('click', () => descargarAct(false));
+    $('act-usar').addEventListener('click', () => descargarAct(true));
 
     $('sel-hoja').addEventListener('change', (e) => {
       try { cargarHoja(e.target.value); } catch (err) { mostrarError(err); }

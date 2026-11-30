@@ -138,3 +138,10 @@ input[type="search"] { font: inherit; color: var(--text); background: var(--surf
 .lectura img { display: block; max-width: 100%; margin-top: 6px; border: 1px solid var(--border); border-radius: 4px; }
 .lectura summary { cursor: pointer; }
 .banco-guardado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; padding: 8px 12px; background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 6px; font-size: 14px; }
+
+/* Actualizar "Gestión realizada" desde el Excel de un responsable */
+#act-panel summary { cursor: pointer; }
+.act-ayuda { margin: 10px 0; }
+#act-panel .form { margin-bottom: 8px; }
+#act-resumen { margin-top: 10px; }
+.act-botones { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }

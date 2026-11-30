@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión IPE</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261113">
+  <link rel="stylesheet" href="css/styles.css?v=20261130">
 </head>
 <body>
   <header class="top">
@@ -18,6 +18,28 @@
   </header>
 
   <main class="wrap">
+    <section id="actualizar" class="card">
+      <details id="act-panel">
+        <summary><strong>Actualizar "Gestión realizada" desde el Excel de un responsable</strong> <span class="muted">— opcional, antes de cargar el Excel del mes</span></summary>
+        <p class="muted act-ayuda">Copia la columna <b>Gestión realizada</b> del Excel actualizado por un responsable al Excel IPE del mes, <b>solo en los registros de ese responsable</b>. Los registros se identifican por <b>COD. AUX.</b>, <b>DOC.</b> y <b>NRO.</b> (y por el <b>COMPROB.</b> cuando un documento se repite). El resto del libro (otras columnas, hojas, formato y fórmulas) no se modifica.</p>
+        <div class="form">
+          <label>1. Excel por actualizar (Excel IPE del mes)<input type="file" id="act-destino" accept=".xlsx,.xlsm"></label>
+          <label>2. Excel actualizado (del responsable)<input type="file" id="act-origen" accept=".xlsx,.xlsm"></label>
+          <label id="act-hoja-wrap" hidden>Hoja a actualizar<select id="act-hoja"></select></label>
+          <label id="act-resp-wrap" hidden>Responsable<select id="act-resp"></select></label>
+        </div>
+        <p id="act-estado" class="muted"></p>
+        <div id="act-resultado" hidden>
+          <div id="act-resumen" class="notice ok-notice"></div>
+          <div id="act-tabla" class="scroll"></div>
+          <p class="act-botones">
+            <button id="act-descargar" class="primary">Descargar Excel actualizado</button>
+            <button id="act-usar" class="secondary">Descargar y cargarlo en la app</button>
+          </p>
+        </div>
+      </details>
+    </section>
+
     <section id="carga" class="card drop">
       <label for="archivo" class="drop-label">
         <strong>Selecciona o arrastra el Excel IPE del mes</strong>
@@ -134,13 +156,14 @@
   <script src="js/format.js?v=20261113"></script>
   <script src="js/glosas.js?v=20261113"></script>
   <script src="js/movimientos.js?v=20261113"></script>
-  <script src="js/parser.js?v=20261113"></script>
+  <script src="js/parser.js?v=20261130"></script>
+  <script src="js/actualizacion.js?v=20261130"></script>
   <script src="js/memo.js?v=20261113"></script>
   <script src="js/devoluciones.js?v=20261113"></script>
   <script src="js/resumen.js?v=20261113"></script>
   <script src="js/extraccion.js?v=20261113"></script>
   <script src="js/lectura.js?v=20261113"></script>
   <script src="js/plantilla.js?v=20261113"></script>
-  <script src="js/app.js?v=20261113"></script>
+  <script src="js/app.js?v=20261130"></script>
 </body>
 </html>

@@ -264,5 +264,11 @@
     return partes[partes.length - 1].replace(/^\d{1,2}\s?\)\s?/, '');
   }
 
-  return { parseAoa, analizarHoja, elegirHoja, copiarEstados, consolidar, vigentes, categoria, ultimaGestion, COLUMNS };
+  /** Columnas reconocidas en las primeras filas de una hoja (null si no tiene encabezados IPE). */
+  function columnas(aoaInicio) {
+    const h = findHeaderRow(aoaInicio);
+    return h < 0 ? null : mapColumns(aoaInicio[h]);
+  }
+
+  return { parseAoa, analizarHoja, elegirHoja, columnas, copiarEstados, consolidar, vigentes, categoria, ultimaGestion, COLUMNS };
 });
