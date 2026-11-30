@@ -30,6 +30,16 @@ Usa la misma herramienta de Lector de Boletas: Claude a través de un backend en
 - **Devoluciones:** con **Leer datos bancarios (imagen)** se completan tipo de cuenta, número, banco y correos (excluye los de la DGAC). Advierte si el beneficiario tiene otro RUT.
 - **Datos bancarios guardados:** al descargar el Word quedan guardados por RUT en este navegador (se incluyen en el respaldo). Siguen disponibles al cargar el Excel de otro mes. Si queda saldo pendiente tras una devolución parcial, o surge una devolución futura, aparece *"Este cliente registra los siguientes datos bancarios… ¿Confirma?"*: **Sí** los pasa a la tarjeta y al Word; **No** pide subir la imagen.
 
+### Actualizar "Gestión realizada" desde el Excel de un responsable
+
+Opcional, antes de cargar el Excel del mes (sección plegable arriba de la carga):
+
+1. **Excel por actualizar:** el Excel IPE del mes (por ejemplo, la hoja *CF.0 al 07 de octubre*). Se proponen las hojas que tienen las columnas `Responsable` y `Gestión realizada`.
+2. **Excel actualizado:** el Excel que devolvió el responsable, con su columna `Gestión realizada` al día.
+3. **Responsable:** se propone el del Excel actualizado (por ejemplo, Yanina). Solo se actualizan los registros de ese responsable.
+
+Los registros se emparejan por `COD. AUX.` + `DOC.` + `NRO.`; si el documento se repite en varias filas, se distinguen por `COMPROB.`. Antes de descargar se muestra cada cambio (último paso antes y después) y los registros que quedan como estaban: los que no están en el Excel actualizado, los que vienen vacíos y los que no se pueden distinguir. El Excel descargado es una copia del original en la que solo cambian esas celdas, y conserva las otras hojas, el formato y las fórmulas. Con **Descargar y cargarlo en la app** además queda cargado para seguir trabajando.
+
 ### Saldo pendiente entre meses
 
 Cada movimiento del historial guarda el saldo que tenía el IPE en el Excel. Al cargar un Excel nuevo, los movimientos aún no reflejados (mismo saldo) se descuentan; si el saldo del Excel ya cambió, se toma el saldo del Excel. Un IPE desaparece de Memos/Devoluciones cuando su saldo pendiente llega a cero.
