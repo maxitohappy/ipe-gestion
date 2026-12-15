@@ -6,6 +6,9 @@
     ingresos: { titulo: 'Gestión de ingresos', padre: 'inicio' },
     'ingresos/actualizar': { titulo: 'Actualizar gestión realizada', padre: 'ingresos' },
     'ingresos/aplicaciones': { titulo: 'Aplicaciones y devoluciones', padre: 'ingresos' },
+    'ingresos/carpetas': { titulo: 'Carpetas externas', padre: 'ingresos' },
+    'ingresos/carpetas/aplicaciones': { titulo: 'Aplicaciones', padre: 'ingresos/carpetas' },
+    'ingresos/carpetas/devoluciones': { titulo: 'Devoluciones', padre: 'ingresos/carpetas' },
     ventas: { titulo: 'Ventas', padre: 'inicio' },
   };
 
@@ -26,6 +29,7 @@
       : '';
     document.title = v === 'inicio' ? 'Gestión IPE' : `${VISTAS[v].titulo} — Gestión IPE`;
     window.scrollTo(0, 0);
+    window.dispatchEvent(new CustomEvent('ipe:vista', { detail: v }));
   }
 
   function ir(v) {

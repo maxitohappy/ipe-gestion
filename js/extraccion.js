@@ -87,7 +87,13 @@
     if (sinMonto.length) a.push(`Completa el monto de: ${sinMonto.map(nombre).join(', ')}.`);
     const sinNumero = docs.filter((d) => !String(d.numero ?? '').trim());
     if (sinNumero.length) a.push('Completa el número del documento: la imagen no lo indica.');
-    if (sinCubrir.length) a.push(`El saldo no alcanzó para: ${sinCubrir.map((p) => `${p.d.tipo} ${p.d.numero} (falta ${fmtCLP(p.resta)})`).join(', ')}.`);
+    if (sinCubrir.length) {
+      const [p, ...resto] = sinCubrir;
+      const parcial = p.resta < Number(p.d.monto);
+      const primero = `${p.d.tipo} ${p.d.numero} ${parcial ? `queda con ${fmtCLP(p.resta)} por pagar` : `(${fmtCLP(p.resta)}) queda sin aplicar`}`;
+      const otros = resto.length > 3 ? `${resto.slice(0, 3).map((x) => `${x.d.tipo} ${x.d.numero}`).join(', ')} y ${resto.length - 3} más` : resto.map((x) => `${x.d.tipo} ${x.d.numero}`).join(', ');
+      a.push(`El saldo no alcanza para todos los documentos: ${primero}${resto.length ? `; quedan sin aplicar ${otros}` : ''}.`);
+    }
     if (lectura.imagen_cortada) a.push('La imagen parece cortada: revisa si faltan documentos.');
     if (lectura.observaciones) a.push(lectura.observaciones);
     return a;

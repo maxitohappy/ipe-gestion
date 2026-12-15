@@ -7,8 +7,30 @@ Aplicación web para la gestión mensual de **ingresos percibidos en exceso (IPE
 ## Navegación
 
 - **Inicio:** dos secciones, **Gestión de ingresos** y **Ventas** (en construcción).
-- **Gestión de ingresos:** menú con **1) Actualizar gestión realizada** y **2) Aplicaciones y devoluciones** (carga del Excel del mes, resumen, memos, devoluciones e historiales).
-- Arriba se muestra la ubicación (*Inicio › Gestión de ingresos › …*) para volver atrás. Cada vista tiene su propio enlace: `#ingresos`, `#ingresos/actualizar`, `#ingresos/aplicaciones`, `#ventas`.
+- **Gestión de ingresos:** menú con **1) Actualizar gestión realizada**, **2) Aplicaciones y devoluciones** (carga del Excel del mes, resumen, memos, devoluciones e historiales) y **3) Carpetas externas** (aplicaciones o devoluciones a partir de la carpeta de un cliente).
+- Arriba se muestra la ubicación (*Inicio › Gestión de ingresos › …*) para volver atrás. Cada vista tiene su propio enlace: `#ingresos`, `#ingresos/actualizar`, `#ingresos/aplicaciones`, `#ingresos/carpetas/aplicaciones`, `#ingresos/carpetas/devoluciones`, `#ventas`.
+
+## Carpetas externas
+
+En *Gestión de ingresos › Carpetas externas* se elige **Aplicaciones** o **Devoluciones** y se sube la carpeta del cliente (o varias carpetas, una por cliente, o los archivos sueltos; también se pueden arrastrar). La app lee los archivos, revisa las reglas y muestra las mismas tarjetas de **Memos** o **Devoluciones**, con un recuadro **Antecedentes de la carpeta** que indica qué se revisó y qué falta.
+
+Archivos que reconoce:
+
+| Antecedente | Formato | Qué se lee |
+| --- | --- | --- |
+| Mayor Aux | Excel | Los IPE del cliente (base de la aplicación o devolución). Un Excel con varios clientes no se usa. |
+| Informe de deuda | PDF (reporte RAC000INF07) | Fecha, RUT, documentos pendientes y total. |
+| Correo | PDF impreso del correo, o imagen | Quién autoriza, el monto y la tabla de documentos; datos bancarios. |
+| Devengo | PDF | Documento, saldo y estado. |
+| Memo / oficio anterior | PDF o Word | Número, fecha y firma; datos bancarios del oficio. |
+
+Reglas:
+
+- **Aplicación (prioridad 1):** el correo en que el cliente (no la DGAC) autoriza la aplicación. Se toma la autorización más reciente y la tabla de documentos de la solicitud que responde. La tabla se lee con Claude, y los IPE se asignan en orden (*Pagar* o *Abonar*), igual que con **Leer correo (imagen)**.
+- **Devolución (prioridad 1):** Mayor Aux e informe de deuda. Si la deuda total es **$0**, procede la devolución. Si hay deuda, la tarjeta indica *No procede* y los IPE quedan sin marcar.
+- **Prioridad 2:** el resto de los antecedentes complementa la revisión: los documentos del correo se cruzan con el informe de deuda y los devengos; se avisa si el monto autorizado difiere del saldo del Mayor Aux o si la carpeta ya trae un memo u oficio; y los datos bancarios se toman del oficio o del correo para que se verifiquen.
+
+Los PDF se leen en el navegador con un lector propio ([js/pdftexto.js](js/pdftexto.js)), sin bibliotecas externas. Solo las **imágenes** de los correos (la tabla de documentos o los datos bancarios) se envían a Claude. Un PDF escaneado, sin texto, se indica en la lista de archivos para revisarlo a mano. Cargar una carpeta reemplaza los datos del Excel del mes que estén cargados; antes de hacerlo, la app pide confirmación. El historial se comparte.
 
 ## Estructura del Excel
 
