@@ -965,7 +965,7 @@
       const file = await generarAct();
       $('act-estado').innerHTML = `<span class="ok">✔</span> Se descargó "${esc(file.name)}" con ${act.res.cambios.length} registros actualizados.`;
       if (cargar) {
-        $('carga').scrollIntoView({ behavior: 'smooth' });
+        Navegacion.ir('ingresos/aplicaciones');
         await handleFile(file);
       }
     } catch (err) {

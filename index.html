@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión IPE</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261130">
+  <link rel="stylesheet" href="css/styles.css?v=20261215">
 </head>
 <body>
   <header class="top">
     <div class="wrap">
-      <h1>Gestión IPE</h1>
+      <h1><a href="#inicio" class="home-link">Gestión IPE</a></h1>
+      <nav id="migas" class="migas" aria-label="Ubicación"></nav>
       <p class="sub offline-info">
         <span id="modo-local" hidden><b>Modo sin internet</b> (abierto desde este computador).</span>
         <span id="modo-web"><a href="https://github.com/maxitohappy/ipe-gestion/archive/refs/heads/main.zip">Descargar versión sin internet</a> — descomprime el .zip y abre <b>index.html</b> con doble clic</span>
@@ -18,9 +19,47 @@
   </header>
 
   <main class="wrap">
-    <section id="actualizar" class="card">
-      <details id="act-panel">
-        <summary><strong>Actualizar "Gestión realizada" desde el Excel de un responsable</strong> <span class="muted">— opcional, antes de cargar el Excel del mes</span></summary>
+    <section class="vista" data-vista="inicio">
+      <h2 class="vista-titulo">¿A qué sección quieres ir?</h2>
+      <div class="menu-grid">
+        <a class="menu-op" href="#ingresos">
+          <span class="menu-icono" aria-hidden="true">💼</span>
+          <strong>Sección Gestión de ingresos</strong>
+          <span class="muted">Actualizar la gestión realizada y preparar aplicaciones y devoluciones de ingresos percibidos en exceso.</span>
+        </a>
+        <a class="menu-op" href="#ventas">
+          <span class="menu-icono" aria-hidden="true">🧾</span>
+          <strong>Sección Ventas</strong>
+          <span class="muted">En construcción.</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="vista" data-vista="ingresos" hidden>
+      <h2 class="vista-titulo">Gestión de ingresos</h2>
+      <div class="menu-grid">
+        <a class="menu-op" href="#ingresos/actualizar">
+          <span class="menu-icono" aria-hidden="true">1</span>
+          <strong>Actualizar gestión realizada</strong>
+          <span class="muted">Copia la columna "Gestión realizada" del Excel de un responsable al Excel IPE del mes.</span>
+        </a>
+        <a class="menu-op" href="#ingresos/aplicaciones">
+          <span class="menu-icono" aria-hidden="true">2</span>
+          <strong>Aplicaciones y devoluciones</strong>
+          <span class="muted">Carga el Excel IPE del mes: resumen y alertas, memos de aplicación, devoluciones e historiales.</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="vista" data-vista="ventas" hidden>
+      <div class="card">
+        <h2>Sección Ventas</h2>
+        <p class="muted">Esta sección está en construcción.</p>
+      </div>
+    </section>
+
+    <section id="actualizar" class="card vista" data-vista="ingresos/actualizar" hidden>
+        <h2>Actualizar "Gestión realizada" desde el Excel de un responsable</h2>
         <p class="muted act-ayuda">Copia la columna <b>Gestión realizada</b> del Excel actualizado por un responsable al Excel IPE del mes, <b>solo en los registros de ese responsable</b>. Los registros se identifican por <b>COD. AUX.</b>, <b>DOC.</b> y <b>NRO.</b> (y por el <b>COMPROB.</b> cuando un documento se repite). El resto del libro (otras columnas, hojas, formato y fórmulas) no se modifica.</p>
         <div class="form">
           <label>1. Excel por actualizar (Excel IPE del mes)<input type="file" id="act-destino" accept=".xlsx,.xlsm"></label>
@@ -37,9 +76,9 @@
             <button id="act-usar" class="secondary">Descargar y cargarlo en la app</button>
           </p>
         </div>
-      </details>
     </section>
 
+    <div class="vista" data-vista="ingresos/aplicaciones" hidden>
     <section id="carga" class="card drop">
       <label for="archivo" class="drop-label">
         <strong>Selecciona o arrastra el Excel IPE del mes</strong>
@@ -147,6 +186,7 @@
         <div class="card"><div id="historial-dev" class="scroll"></div></div>
       </div>
     </section>
+    </div>
   </main>
 
   <script src="vendor/xlsx.full.min.js?v=20261113"></script>
@@ -164,6 +204,7 @@
   <script src="js/extraccion.js?v=20261113"></script>
   <script src="js/lectura.js?v=20261113"></script>
   <script src="js/plantilla.js?v=20261113"></script>
-  <script src="js/app.js?v=20261130"></script>
+  <script src="js/navegacion.js?v=20261215"></script>
+  <script src="js/app.js?v=20261215"></script>
 </body>
 </html>
