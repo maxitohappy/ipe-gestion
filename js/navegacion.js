@@ -1,0 +1,39 @@
+// Navegación entre vistas: Inicio › Sección › Opción. La vista se guarda en la URL (#ingresos/actualizar),
+// así funcionan el botón "atrás" del navegador y los enlaces directos.
+(function (root) {
+  const VISTAS = {
+    inicio: { titulo: 'Inicio' },
+    ingresos: { titulo: 'Gestión de ingresos', padre: 'inicio' },
+    'ingresos/actualizar': { titulo: 'Actualizar gestión realizada', padre: 'ingresos' },
+    'ingresos/aplicaciones': { titulo: 'Aplicaciones y devoluciones', padre: 'ingresos' },
+    ventas: { titulo: 'Ventas', padre: 'inicio' },
+  };
+
+  function actual() {
+    const v = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    return VISTAS[v] ? v : 'inicio';
+  }
+
+  function mostrar() {
+    const v = actual();
+    document.querySelectorAll('.vista').forEach((el) => { el.hidden = el.dataset.vista !== v; });
+    const cadena = [];
+    for (let k = v; k; k = VISTAS[k].padre) cadena.unshift(k);
+    document.getElementById('migas').innerHTML = cadena.length > 1
+      ? cadena.map((k, i) => (i === cadena.length - 1
+        ? `<span aria-current="page">${VISTAS[k].titulo}</span>`
+        : `<a href="#${k}">${VISTAS[k].titulo}</a>`)).join(' <span class="sep">›</span> ')
+      : '';
+    document.title = v === 'inicio' ? 'Gestión IPE' : `${VISTAS[v].titulo} — Gestión IPE`;
+    window.scrollTo(0, 0);
+  }
+
+  function ir(v) {
+    if (actual() === v) mostrar();
+    else location.hash = v;
+  }
+
+  root.Navegacion = { ir, actual };
+  window.addEventListener('hashchange', mostrar);
+  mostrar();
+})(window);

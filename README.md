@@ -4,6 +4,12 @@ Aplicación web para la gestión mensual de **ingresos percibidos en exceso (IPE
 
 **Privacidad:** el Excel se procesa solo en el navegador y no se envía a internet. Solo las **imágenes de correos que el usuario sube** salen del navegador: pasan por el backend en Google Apps Script hacia Claude (Anthropic) para leerlas, y el backend no las guarda. Nada de esto queda en este repositorio.
 
+## Navegación
+
+- **Inicio:** dos secciones, **Gestión de ingresos** y **Ventas** (en construcción).
+- **Gestión de ingresos:** menú con **1) Actualizar gestión realizada** y **2) Aplicaciones y devoluciones** (carga del Excel del mes, resumen, memos, devoluciones e historiales).
+- Arriba se muestra la ubicación (*Inicio › Gestión de ingresos › …*) para volver atrás. Cada vista tiene su propio enlace: `#ingresos`, `#ingresos/actualizar`, `#ingresos/aplicaciones`, `#ventas`.
+
 ## Estructura del Excel
 
 Hoja de trabajo con, entre otras, las columnas: `TIPO DE IPE` (B), `MI GESTION` (C), `C.F.`, `COD. AUX.`, `DV`, `RAZÓN SOCIAL`, `DOC.`, `NRO.`, `COMPROB.`, `FECHA`, `SALDO`, `XX` (ACREEDOR/DEUDOR), `Justificación Ingreso anticipado` y `Gestión realizada`.
@@ -32,7 +38,7 @@ Usa la misma herramienta de Lector de Boletas: Claude a través de un backend en
 
 ### Actualizar "Gestión realizada" desde el Excel de un responsable
 
-Opcional, antes de cargar el Excel del mes (sección plegable arriba de la carga):
+Opcional, antes de cargar el Excel del mes (*Gestión de ingresos › Actualizar gestión realizada*):
 
 1. **Excel por actualizar:** el Excel IPE del mes (por ejemplo, la hoja *CF.0 al 07 de octubre*). Se proponen las hojas que tienen las columnas `Responsable` y `Gestión realizada`.
 2. **Excel actualizado:** el Excel que devolvió el responsable, con su columna `Gestión realizada` al día.
@@ -46,7 +52,7 @@ Cada movimiento del historial guarda el saldo que tenía el IPE en el Excel. Al 
 
 ## Uso mensual
 
-1. Entra a la página publicada y arrastra el Excel del mes.
+1. Entra a la página publicada, ve a *Gestión de ingresos › Aplicaciones y devoluciones* y arrastra el Excel del mes.
 2. Si la hoja no tiene `MI GESTION`, usa **Copiar desde el Excel del mes anterior** (copia MI GESTION y TIPO DE IPE de los registros que ya existían). Opcional: **Descargar hoja de trabajo** para completar los nuevos en Excel y volver a cargarla.
 3. Revisa **Resumen y alertas**.
 4. En **Memos** y **Devoluciones**: revisa fecha e iniciales, elige el TIPO DE IPE, completa los datos y descarga los Word.
