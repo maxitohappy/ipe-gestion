@@ -8,7 +8,10 @@
   const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
   /** Nombre comparable: sin tildes, mayúsculas y espacios simples ("Fabián " = "FABIAN"). */
   const normNombre = (v) => norm(v).normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const clave = (r) => `${norm(r.rut)}|${norm(r.doc)}|${norm(r.nro)}`;
+  /** Cliente comparable: sin tildes, puntuación ni espacios ("Soc. Ltda" = "SOC LTDA"). */
+  const normCliente = (v) => normNombre(v).replace(/[^A-Z0-9]/g, '');
+  /** Un registro se identifica por RUT (COD. AUX.), cliente (RAZÓN SOCIAL), DOC. y NRO. */
+  const clave = (r) => `${norm(r.rut)}|${normCliente(r.razon)}|${norm(r.doc)}|${norm(r.nro)}`;
   const texto = (v) => (v === null || v === undefined ? '' : String(v));
 
   /** Responsables de una lista de registros, de más a menos frecuente (sin repetir ni vacíos). */
@@ -27,7 +30,7 @@
 
   /**
    * Empareja los registros del responsable en el Excel por actualizar (destino) con el Excel actualizado
-   * (origen) por COD. AUX. + DOC. + NRO. Si el mismo documento aparece en varias filas, desempata el
+   * (origen) por RUT (COD. AUX.) + cliente (RAZÓN SOCIAL) + DOC. + NRO. Si el mismo documento aparece en varias filas, desempata el
    * N° de comprobante. Cada registro trae `gestionTexto` (texto original de la celda) y `fila`.
    * Devuelve { cambios, iguales, sinPar, ambiguos, vacios, total }.
    */
@@ -62,15 +65,16 @@
   }
 
   /**
-   * Registros de una hoja leída con SheetJS, con su fila real en Excel y el texto original de
-   * "Gestión realizada". aoa: sheet_to_json(..., { header: 1, blankrows: true }); parsed: parser.parseAoa(aoa);
+   * Registros de una hoja leída con SheetJS, con su fila real en Excel y el texto original de la gestión:
+   * la columna "Gestión realizada durante el mes …" o, en planillas anteriores, "Gestión realizada". aoa: sheet_to_json(..., { header: 1, blankrows: true }); parsed: parser.parseAoa(aoa);
    * inicio: { fila, col } = primera fila y columna del rango de la hoja (base 0, de XLSX.utils.decode_range).
    */
   function registros(aoa, parsed, inicio = { fila: 0, col: 0 }) {
-    const g = parsed.columnas.gestion;
-    if (g === undefined) throw new Error('La hoja no tiene la columna "Gestión realizada".');
+    const g = parsed.columnas.gestionMes ?? parsed.columnas.gestion;
+    if (g === undefined) throw new Error('La hoja no tiene la columna "Gestión realizada durante el mes …".');
     return {
       col: colLetras(inicio.col + g + 1),
+      titulo: String(((aoa[parsed.filaEncabezado] || [])[g]) ?? '').replace(/\s+/g, ' ').trim(),
       rows: parsed.rows.map((r) => ({ ...r, fila: inicio.fila + r.fila, gestionTexto: texto((aoa[r.fila - 1] || [])[g]) })),
     };
   }

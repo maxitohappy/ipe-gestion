@@ -1,6 +1,6 @@
-# Backend de lectura de imágenes (Google Apps Script)
+# Backend de lectura con Claude (Google Apps Script)
 
-Misma herramienta de Lector de Boletas: la imagen llega al script, este la envía a Claude y devuelve los datos. No guarda imágenes ni datos.
+Misma herramienta de Lector de Boletas: el archivo (imagen, PDF o texto de una tabla) llega al script, este lo envía a Claude y devuelve los datos. No guarda archivos ni datos.
 
 ## Primera configuración (una vez)
 
@@ -27,10 +27,13 @@ clasp update-deployment <ID de la implementación> -d "descripción"
 - GET `ping`: estado y uso del día.
 - POST `leer_documentos` (`tipo`, `datos` en base64): correo con saldo a favor y documentos por pagar.
 - POST `leer_banco` (`tipo`, `datos` en base64): correo con datos bancarios.
+- POST `leer_mayor`, `leer_devengo`, `leer_informe_deuda`: Mayor Aux, devengo e informe de deuda (Carpetas externas).
+
+`tipo` puede ser `image/jpeg`, `image/png`, `image/webp`, `application/pdf` (`datos` en base64) o `text/plain` (`datos` es el texto: una tabla de Excel o el texto de un PDF).
 
 Cada lectura descuenta 1 del tope diario, salvo las que la API rechaza.
 
 ## Notas
 
 - La URL `/exec` es pública: quien la tenga puede enviar imágenes hasta el tope diario, lo que consume saldo de la cuenta de Anthropic. No da acceso a datos, porque el script no guarda nada.
-- Las imágenes pasan por Google y Anthropic: pueden contener datos bancarios y de clientes.
+- Los archivos pasan por Google y Anthropic: pueden contener datos bancarios y de clientes.

@@ -1,8 +1,8 @@
-// Carpetas externas: identifica y lee los antecedentes de una carpeta de aplicación o devolución
-// (Mayor Aux, informe de deuda, correos, devengos, memos y oficios) y revisa las reglas de negocio:
-//  - Aplicación: el correo en que el cliente autoriza la aplicación (prioridad 1).
-//  - Devolución: Mayor Aux e informe de deuda; si la deuda es 0, procede la devolución (prioridad 1).
-//  - Los demás antecedentes complementan y advierten (prioridad 2).
+// Carpetas externas: lee los antecedentes que sube el usuario y revisa las reglas de negocio.
+//  - Aplicación: devengo (documentos de cobro) + Mayor Aux (ingresos anticipados del cliente).
+//    Los documentos del devengo con saldo se asignan, en orden, al saldo de los IPE del Mayor Aux.
+//  - Devolución: informe de deuda + Mayor Aux. Si la deuda del informe es $0, procede la devolución.
+// Cada antecedente puede venir en Excel, PDF o imagen; lo que no se lee aquí lo lee Claude (backend).
 (function (root, factory) {
   const fmt = typeof require === 'function' ? require('./format.js') : root.IPE.format;
   const api = factory(fmt);
@@ -12,10 +12,7 @@
   const sinTildes = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
   const num = (s) => Number(String(s ?? '').replace(/\./g, '').replace(',', '.')) || 0;
   const rutClave = (rut, dv) => `${String(rut ?? '').replace(/\D/g, '')}-${String(dv ?? '').toUpperCase()}`;
-  const esDgac = (correo) => /@(?:[\w-]+\.)*dgac\.(?:gob\.)?cl$/i.test(String(correo ?? '').trim());
-
-  // ---------- clasificación ----------
-  const EXT = (nombre) => (String(nombre).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+  const clp = (n) => fmt.formatCLP(n);
 
   /** Archivos que no se leen: temporales de Office y del sistema. */
   function ignorar(nombre) {
@@ -23,29 +20,30 @@
     return /^~\$|^\.|^(?:desktop\.ini|thumbs\.db)$/i.test(base);
   }
 
-  /**
-   * Tipo de antecedente según el nombre y el texto (si se pudo leer): mayor, informe, devengo, correo,
-   * memo, oficio, imagen u otro. Los Excel se reconocen aparte (por sus columnas).
-   */
-  function clasificar(nombre, texto) {
-    const ext = EXT(nombre);
+  /** Formato del archivo según su extensión: excel, pdf, imagen u otro. */
+  function formato(nombre) {
+    const ext = (String(nombre).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+    if (['xlsx', 'xlsm', 'xls', 'csv'].includes(ext)) return 'excel';
+    if (ext === 'pdf') return 'pdf';
     if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(ext)) return 'imagen';
-    const t = sinTildes(texto || '').toUpperCase();
-    const n = sinTildes(String(nombre).split('/').pop()).toUpperCase();
-    if (t) {
-      if (/INFORME DE DEUDA/.test(t)) return 'informe';
-      if (/DEVENGACIONES/.test(t)) return 'devengo';
-      if (/M\s?E\s?M\s?O\s?R\s?A\s?N\s?D\s?O/.test(t)) return 'memo';
-      if (/OF\.\s*\(O\)|SOLICITA EFECTUAR DEVOLUCION/.test(t)) return 'oficio';
-      if (/ESCRIBIO:|WROTE:|\bPARA:|\bDE:.*@|\bASUNTO:|\b\d+ MENSAJES?\b/.test(t) && /@/.test(t)) return 'correo';
-      if (/@/.test(t) && /AUTORIZ|DATOS BANCARIOS|CUENTA CORRIENTE|CUENTA VISTA/.test(t)) return 'correo';
-    }
-    if (/INFORME.*DEUDA/.test(n)) return 'informe';
-    if (/DEVENGO/.test(n)) return 'devengo';
-    if (/\bMEMO/.test(n)) return 'memo';
-    if (/\bOF(ICIO)?\b|\bOF\./.test(n)) return 'oficio';
-    if (/CORREO|MAIL/.test(n)) return 'correo';
     return 'otro';
+  }
+
+  /** "96.755.500-2" o "96755500" + "2" → { rut, dv }. */
+  function separarRut(valor, dv) {
+    const s = String(valor ?? '').replace(/\s/g, '');
+    const m = /^([\d.]+)-([\dkK])$/.exec(s);
+    if (m) return { rut: m[1].replace(/\./g, ''), dv: m[2].toUpperCase() };
+    return { rut: s.replace(/\D/g, ''), dv: String(dv ?? '').trim().toUpperCase() };
+  }
+
+  /** Monto de una celda: número de Excel o texto chileno ("$ 1.234", "-1.234"). */
+  const monto = (v) => (typeof v === 'number' ? v : num(String(v ?? '').replace(/[$\s]/g, '')));
+
+  /** Fecha de una celda (Date de Excel o texto) como dd-mm-aaaa. */
+  function fechaTexto(v) {
+    if (v instanceof Date && !isNaN(v)) return `${String(v.getDate()).padStart(2, '0')}-${String(v.getMonth() + 1).padStart(2, '0')}-${v.getFullYear()}`;
+    return String(v ?? '').trim().replace(/\//g, '-');
   }
 
   // ---------- informe de deuda ----------
@@ -94,230 +92,198 @@
     return out;
   }
 
-  // ---------- memo ya emitido ----------
-  /** Memorándum de aplicación (Word o PDF): número, fecha, si está firmado y su tabla de aplicaciones. */
-  function leerMemo(lineas) {
-    const texto = lineas.join('\n');
-    const m = /M\s?E\s?M\s?O\s?R\s?A\s?N\s?D\s?O\s*N[°º]\s*([\d/]+)/i.exec(texto);
-    const f = /Santiago,\s*(\d{1,2} de \w+ de \d{4})/i.exec(texto);
-    const aplicaciones = [];
-    for (const l of lineas) {
-      const a = /^([A-Z]{2,4})\s+(\d+)\s+\$\s?([\d.]+)\s+((?:Pagar|Abonar)\s+.+?)\s+\$\s?([\d.]+)$/i.exec(String(l).trim());
-      if (a) aplicaciones.push({ doc: a[1], nro: a[2], monto: num(a[3]), docto: a[4], montoAplicar: num(a[5]) });
-    }
-    return { numero: m ? m[1] : '', fecha: f ? f[1] : '', firmado: /FIRMA ELECTR[OÓ]NICA/i.test(texto), aplicaciones };
-  }
-
-  // ---------- datos bancarios en texto (correos u oficios) ----------
-  const TIPOS = [
-    [/CUENTA\s+CORRIENTE|\bCTA\.?\s*CTE\b/, 'Cuenta Corriente'],
-    [/CUENTA\s+VISTA|CHEQUERA ELECTRONICA/, 'Cuenta Vista'],
-    [/CUENTA\s+DE\s+AHORROS?|\bAHORRO\b/, 'Cuenta de Ahorro'],
-    [/CUENTA\s+RUT\b/, 'Cuenta RUT'],
-  ];
-
-  /** Busca banco, tipo y número de cuenta y correos del cliente. Los campos no encontrados quedan vacíos. */
-  function leerBancoTexto(texto) {
-    const t = String(texto ?? '');
-    const T = sinTildes(t).toUpperCase();
-    const tipo = (TIPOS.find(([re]) => re.test(T)) || [null, ''])[1];
-    let numero = '';
-    const mNum = /(?:NUMERO\s+DE\s+(?:LA\s+)?CUENTA|N[°ºO.]*\s*(?:DE\s+)?CUENTA|CUENTA(?:\s+(?:CORRIENTE|VISTA|DE\s+AHORROS?|RUT))?\s*(?:N[°ºO.]*|#|NUMERO)?)\s*:?\s*([0-9][0-9.\- ]{2,}[0-9])/.exec(T);
-    if (mNum) numero = mNum[1].replace(/[\s.]/g, '');
-    let banco = '';
-    const mBanco = /\bBANCO\s*:\s*([^\n]+)/i.exec(t) || /\bBANCO\s+((?:DE\s+)?[A-Za-zÁÉÍÓÚáéíóúÑñ]+(?:\s+[A-Za-zÁÉÍÓÚáéíóúÑñ]+)?)/i.exec(t);
-    if (mBanco) banco = mBanco[1].trim().replace(/[.,;]+$/, '');
-    const correos = [...new Set((t.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []).map((c) => c.toLowerCase()).filter((c) => !esDgac(c)))];
-    return { tipoCuenta: tipo, numeroCuenta: numero, banco, correos };
-  }
-
-  /** Oficio de devolución: datos del bloque "Datos para devolución" (y el correo de referencia). */
-  function leerOficio(texto) {
-    const t = String(texto ?? '');
-    const i = t.search(/Datos para devoluci[oó]n/i);
-    const bloque = i >= 0 ? t.slice(i) : t;
-    const b = leerBancoTexto(bloque.replace(/Saluda a Ud[\s\S]*$/i, ''));
-    const ref = /REF\.?\s*:\s*([^\n]+)/i.exec(t);
-    return { ...b, referencia: ref ? ref[1].trim() : '' };
-  }
-
-  // ---------- correos ----------
-  const ES_CABECERA_PIE = (s) => /^https?:\/\//i.test(s) || /^\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}/.test(s);
-  const CORREO_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
-
-  /**
-   * Divide un correo impreso (hilo de Gmail u Outlook) en mensajes, del más reciente al más antiguo.
-   * `entradas`: [{ texto } | { imagen }] en orden de lectura. Devuelve [{ nombre, correo, fecha, lineas, imagenes }].
-   */
-  function mensajes(entradas) {
-    const lista = [];
-    let actual = null;
-    const nuevo = (nombre, correo, fecha) => { actual = { nombre: nombre.trim(), correo: correo.toLowerCase(), fecha: fecha.trim(), lineas: [], imagenes: [] }; lista.push(actual); };
-    for (const e of entradas) {
-      if (e.imagen !== undefined) { if (actual) actual.imagenes.push(e.imagen); continue; }
-      const s = String(e.texto ?? '').trim();
-      if (!s || ES_CABECERA_PIE(s) || (actual && /^(?:Para|To|CC|CCO|Bcc|Cc|Asunto|Subject):/i.test(s))) continue;
-      const correo = (s.match(CORREO_RE) || [''])[0];
-      let m;
-      if (correo && (m = /^(?:El|On)\s+(.+?),\s*([^,]*?)\s*[(<]+\s*[\w.+-]+@[^)>]+[)>]+\)?\s*(?:escribi[oó]|wrote)\s*:?$/i.exec(s))) nuevo(m[2], correo, m[1]);
-      else if (correo && (m = /^(.+?)\s*<[^>]+>\s+(\d{1,2}\s+de\s+\w+\s+de\s+\d{4}.*)$/i.exec(s))) nuevo(m[1], correo, m[2]);
-      else if (correo && (m = /^De:\s*(.+?)\s*[<[(]/i.exec(s))) nuevo(m[1], correo, '');
-      else if (actual) actual.lineas.push(s);
-    }
-    return lista;
-  }
-
-  const montoEn = (s) => {
-    const m = /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)/.exec(s);
-    return m ? num(m[1]) : null;
-  };
-
-  /**
-   * Revisión de un correo de aplicación: el mensaje más reciente en que el cliente (no DGAC) autoriza la
-   * aplicación, el monto autorizado, y la solicitud que responde, con su saldo informado y sus imágenes
-   * (la tabla de documentos por pagar).
-   */
-  function revisarCorreoAplicacion(lista) {
-    const out = { autorizacion: null, solicitud: null, rechazo: null, instruccion: null, imagenes: [] };
-    lista.forEach((msg, i) => {
-      const cuerpo = msg.lineas.join(' ');
-      const plano = sinTildes(cuerpo).toUpperCase();
-      if (esDgac(msg.correo)) {
-        if (!out.instruccion && /GESTIONAR\s+(?:EL\s+)?MEMO\s+DE\s+APLICACION/.test(plano)) out.instruccion = { ...msg, frase: frase(cuerpo, /memo de aplicaci/i) };
-        return;
+  // ---------- tablas de Excel ----------
+  const normH = (v) => sinTildes(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  /** Ubica la fila de encabezados con las columnas pedidas. columnas: { clave: [prefijos normalizados] }. */
+  function tabla(aoa, columnas, obligatorias) {
+    for (let h = 0; h < Math.min(aoa.length, 40); h++) {
+      const fila = (aoa[h] || []).map(normH);
+      const idx = {};
+      for (const [k, pref] of Object.entries(columnas)) {
+        const i = fila.findIndex((c, j) => c && pref.some((p) => c === p || (p.length > 2 && c.startsWith(p))) && !Object.values(idx).includes(j));
+        if (i >= 0) idx[k] = i;
       }
-      if (!out.rechazo && /NO\s+(?:LO\s+)?AUTORIZ|NO\s+ACEPT|PREFERIMOS\s+(?:LA\s+)?DEVOLUCION|SOLICIT\w*\s+(?:LA\s+)?DEVOLUCION/.test(plano)) out.rechazo = { ...msg, frase: frase(cuerpo, /no\s+(?:lo\s+)?autoriz|no\s+acept|devoluci/i) };
-      if (out.autorizacion || !/\bAUTORIZ(?:O|AMOS|A|ADO)\b|\bACEPT(?:O|AMOS)\b|\bDE ACUERDO\b|\bPROCEDAN\b/.test(plano) || /NO\s+(?:LO\s+)?AUTORIZ/.test(plano)) return;
-      const f = frase(cuerpo, /autoriz|acept|de acuerdo|procedan/i);
-      out.autorizacion = { ...msg, indice: i, frase: f, monto: montoEn(f) };
-    });
-    if (out.autorizacion) {
-      const i = out.autorizacion.indice;
-      out.solicitud = lista.slice(i + 1).find((m) => esDgac(m.correo)) || null;
-      if (out.solicitud) {
-        const cuerpo = out.solicitud.lineas.join(' ');
-        const s = /saldo a favor de \$\s?([\d.]+)/i.exec(cuerpo);
-        out.solicitud = { ...out.solicitud, saldo: s ? num(s[1]) : null };
-      }
-      // Imágenes: las del mensaje del cliente y, después, las de la solicitud que responde.
-      // Se descartan logos y firmas: la tabla de documentos es una imagen grande.
-      out.imagenes = [...out.autorizacion.imagenes, ...(out.solicitud ? out.solicitud.imagenes : [])].filter((im) => !im.ancho || (im.ancho >= 150 && im.alto >= 60));
+      if (obligatorias.every((k) => idx[k] !== undefined)) return { h, idx };
+    }
+    return null;
+  }
+
+  /** RUT del cliente escrito en las primeras filas ("RUT 96.755.500-2", "Cliente: 96755500-2"). */
+  function rutEnCabecera(aoa) {
+    for (const fila of aoa.slice(0, 15)) {
+      const m = /(\d{1,2}\.?\d{3}\.?\d{3})\s*-\s*([\dkK])\b/.exec((fila || []).join(' '));
+      if (m) return separarRut(`${m[1]}-${m[2]}`);
+    }
+    return { rut: '', dv: '' };
+  }
+
+  /** Devengo en Excel: [{ rut, dv, razon, docto, numero, emision, vencimiento, devengado, saldo, estado }]. */
+  function devengoDesdeAoa(aoa) {
+    const t = tabla(aoa, {
+      rut: ['RUT', 'CODAUX'], dv: ['DV'], razon: ['RAZONSOCIAL', 'CLIENTE', 'NOMBRE'],
+      docto: ['DOCTO', 'TIPODOC', 'TD', 'TIPO', 'DOC'], numero: ['NUMERO', 'NRO', 'FOLIO', 'NDOC', 'N'],
+      emision: ['EMISION', 'FECHAEMISION'], vencimiento: ['VENCIMIENTO', 'FECHAVENC', 'VENC'],
+      devengado: ['DEVENGADO', 'MONTO'], saldo: ['SALDO'], estado: ['ESTADO'],
+    }, ['numero', 'saldo']);
+    if (!t) return [];
+    const cab = rutEnCabecera(aoa);
+    const out = [];
+    for (const fila of aoa.slice(t.h + 1)) {
+      const get = (k) => (t.idx[k] === undefined ? '' : fila[t.idx[k]]);
+      const numero = String(get('numero') ?? '').trim();
+      if (!/\d/.test(numero) || /TOTAL/i.test(fila.join(' '))) continue;
+      const r = t.idx.rut !== undefined ? separarRut(get('rut'), get('dv')) : cab;
+      out.push({
+        rut: r.rut, dv: r.dv, razon: String(get('razon') ?? '').trim(), docto: String(get('docto') ?? '').trim().toUpperCase(),
+        numero: numero.replace(/\D/g, ''), emision: fechaTexto(get('emision')), vencimiento: fechaTexto(get('vencimiento')),
+        devengado: monto(get('devengado')), saldo: monto(get('saldo')), estado: String(get('estado') ?? '').trim(),
+      });
     }
     return out;
   }
 
-  /** Oración de `texto` que contiene `re`. */
-  function frase(texto, re) {
-    const partes = String(texto).split(/(?<=[.!?])\s+/);
-    return (partes.find((p) => re.test(p)) || '').trim();
+  /** Informe de deuda en Excel: mismo resultado que leerInformeDeuda. */
+  function informeDesdeAoa(aoa) {
+    const cab = rutEnCabecera(aoa);
+    const out = { fecha: '', cliente: '', rut: cab.rut, dv: cab.dv, documentos: [], total: 0, totalLeido: false };
+    const t = tabla(aoa, {
+      unidad: ['UNIDAD', 'CF'], numero: ['NUMERO', 'NRO', 'NDOC', 'FOLIO', 'DOCUMENTO'], tipo: ['TIPO', 'TD', 'DOCTO'],
+      vencimiento: ['VENCIMIENTO', 'VENC', 'FVCTO', 'VCTO'], monto: ['MONTO'], total: ['TOTAL', 'SALDO', 'DEUDA'],
+    }, ['numero']);
+    for (const fila of aoa.slice(0, 15)) {
+      const s = (fila || []).join(' ');
+      const f = /DEUDA AL\s*(\d{2}[/-]\d{2}[/-]\d{4})/i.exec(s);
+      if (f) out.fecha = f[1].replace(/-/g, '/');
+      const c = /^\s*CLIENTE:?\s+(.+)$/i.exec(s);
+      if (c && !out.cliente) out.cliente = c[1].trim();
+    }
+    if (t) {
+      for (const fila of aoa.slice(t.h + 1)) {
+        const get = (k) => (t.idx[k] === undefined ? '' : fila[t.idx[k]]);
+        const linea = fila.join(' ');
+        if (/^\s*TOTAL/i.test(linea)) {
+          const montos = fila.map(monto).filter((x, i) => x && String(fila[i]).trim() !== '');
+          if (montos.length) { out.total = montos[montos.length - 1]; out.totalLeido = true; }
+          continue;
+        }
+        const numero = String(get('numero') ?? '').replace(/\D/g, '');
+        if (!numero) continue;
+        const m = monto(get('monto'));
+        const tot = t.idx.total !== undefined ? monto(get('total')) : m;
+        out.documentos.push({ seccion: '', unidad: String(get('unidad') ?? ''), numero, tipo: String(get('tipo') ?? '').trim().toUpperCase(), vencimiento: fechaTexto(get('vencimiento')), monto: m || tot, total: tot });
+      }
+    }
+    if (!out.totalLeido) out.total = out.documentos.reduce((a, d) => a + d.total, 0);
+    out.totalLeido = out.totalLeido || !!t;
+    return out;
+  }
+
+  // ---------- lo que devuelve Claude ----------
+  /** leer_devengo → devengos. */
+  function devengoDesdeLectura(datos) {
+    return (datos.documentos || []).map((d) => {
+      const r = separarRut(d.rut);
+      return {
+        rut: r.rut, dv: r.dv, razon: d.razon_social || '', docto: String(d.docto || '').toUpperCase(), numero: String(d.numero || '').replace(/\D/g, ''),
+        emision: d.emision || '', vencimiento: d.vencimiento || '', devengado: Number(d.devengado) || 0, saldo: Number(d.saldo) || 0, estado: d.estado || '',
+      };
+    }).filter((d) => d.numero);
+  }
+
+  /** leer_informe_deuda → informe. */
+  function informeDesdeLectura(datos) {
+    const r = separarRut(datos.rut_cliente);
+    const documentos = (datos.documentos || []).map((d) => ({
+      seccion: '', unidad: d.unidad || '', numero: String(d.numero || '').replace(/\D/g, ''), tipo: d.tipo || '', vencimiento: d.vencimiento || '',
+      monto: Number(d.monto) || 0, total: Number(d.total ?? d.monto) || 0,
+    }));
+    const leido = datos.total_deuda !== null && datos.total_deuda !== undefined;
+    return {
+      fecha: datos.fecha || '', cliente: datos.cliente || '', rut: r.rut, dv: r.dv, documentos,
+      total: leido ? Number(datos.total_deuda) || 0 : documentos.reduce((a, d) => a + d.total, 0), totalLeido: leido,
+    };
+  }
+
+  /** Encabezados del Mayor Aux en el formato del Excel IPE, para leerlo con parser.parseAoa. */
+  const CABECERA_MAYOR = ['C.F.', 'COD. AUX.', 'DV', 'RAZÓN SOCIAL', 'DOC.', 'NRO.', 'TIPO', 'COMPROB.', 'FECHA', 'GLOSA AUXILIAR', 'DEBE', 'HABER', 'SALDO', 'XX'];
+
+  /** leer_mayor → tabla (aoa) con las columnas del Excel IPE. */
+  function mayorDesdeLectura(datos) {
+    const r = separarRut(datos.rut_cliente);
+    const filas = (datos.movimientos || []).filter((m) => String(m.nro || '').trim() || Number(m.saldo)).map((m) => {
+      const saldo = Number(m.saldo) || 0;
+      const nat = /DEUD/i.test(m.naturaleza || '') ? 'DEUDOR' : /ACRE/i.test(m.naturaleza || '') ? 'ACREEDOR' : (saldo < 0 ? 'DEUDOR' : 'ACREEDOR');
+      return [m.cf || '', r.rut, r.dv, datos.razon_social || '', String(m.doc || '').toUpperCase(), String(m.nro || '').trim(), m.tipo || '', m.comprob || '',
+        m.fecha || '', m.glosa || '', Number(m.debe) || 0, Number(m.haber) || 0, Math.abs(saldo), nat];
+    });
+    return [CABECERA_MAYOR, ...filas];
+  }
+
+  /** Tabla de Excel como texto (CSV con ;), para que Claude la lea cuando no tiene un formato conocido. */
+  function aoaTexto(aoa, max = 400) {
+    return aoa.slice(0, max).map((f) => (f || []).map((v) => (v instanceof Date ? fechaTexto(v) : String(v ?? '').replace(/[;\n\r]+/g, ' '))).join(';'))
+      .filter((l) => l.replace(/;/g, '').trim()).join('\n');
   }
 
   // ---------- revisión de reglas ----------
-  const clp = (n) => fmt.formatCLP(n);
-  const nombreDoc = (d) => `${d.tipo} ${d.numero}`.trim();
+  const nombreDoc = (d) => `${d.docto || d.tipo || ''} ${d.numero}`.trim();
 
   /**
-   * Revisión de una carpeta de aplicación. `exp`: { correos: [revisión], informes: [...], devengos: [...], memos: [...] }.
-   * `saldo`: saldo de los IPE del Mayor Aux. Devuelve [{ nivel: 'ok'|'aviso'|'error', texto }].
+   * Revisión de una aplicación. exp: { rut, razon, mayores: [nombres], devengos: [...], saldo, rutsDevengo: [claves] }.
+   * Devuelve [{ nivel: 'ok'|'aviso'|'error', texto }].
    */
-  function revisarAplicacion(exp, saldo) {
+  function revisarAplicacion(exp) {
     const c = [];
-    const conAut = exp.correos.find((r) => r.autorizacion);
-    if (!exp.correos.length && !(exp.imagenes && exp.imagenes.length)) c.push({ nivel: 'error', texto: 'No hay correo del cliente: falta la autorización de la aplicación (prioridad 1).' });
-    else if (conAut) {
-      const a = conAut.autorizacion;
-      c.push({ nivel: 'ok', texto: `El cliente autoriza la aplicación: «${a.frase}» — ${a.nombre} <${a.correo}>${a.fecha ? `, ${a.fecha}` : ''}.` });
-      if (a.monto !== null && a.monto !== saldo) c.push({ nivel: 'aviso', texto: `El correo autoriza ${clp(a.monto)} y el saldo de los IPE del Mayor Aux es ${clp(saldo)} (diferencia ${clp(Math.abs(a.monto - saldo))}).` });
-      if (conAut.instruccion) c.push({ nivel: 'ok', texto: `Instrucción interna: «${conAut.instruccion.frase}» — ${conAut.instruccion.nombre}${conAut.instruccion.fecha ? `, ${conAut.instruccion.fecha}` : ''}.` });
-    } else if (exp.correos.length) c.push({ nivel: 'error', texto: 'Los correos de la carpeta no contienen una autorización del cliente para aplicar el saldo (prioridad 1).' });
-    else c.push({ nivel: 'aviso', texto: 'La autorización se revisará en las imágenes de la carpeta.' });
-    const rechazo = exp.correos.find((r) => r.rechazo);
-    if (rechazo) c.push({ nivel: 'aviso', texto: `Revisa: el cliente también escribió «${rechazo.rechazo.frase}».` });
-    revisarComplementos(exp, c, saldo);
+    const conSaldo = exp.devengos.filter((d) => d.saldo > 0);
+    if (!exp.mayores.length) c.push({ nivel: 'error', texto: 'Falta el Mayor Aux de este cliente.' });
+    else c.push({ nivel: 'ok', texto: `Mayor Aux (${exp.mayores.join(', ')}): ingresos anticipados por ${clp(exp.saldo)}.` });
+    if (!exp.devengos.length) c.push({ nivel: 'error', texto: 'No hay documentos del devengo para este cliente: sube el devengo con los documentos de cobro.' });
+    else if (!conSaldo.length) c.push({ nivel: 'error', texto: 'Los documentos del devengo no tienen saldo por cobrar.' });
+    else {
+      const total = conSaldo.reduce((s, d) => s + d.saldo, 0);
+      c.push({ nivel: 'ok', texto: `Devengo: ${conSaldo.length} documento(s) por cobrar por ${clp(total)} (${conSaldo.slice(0, 6).map((d) => `${nombreDoc(d)} ${clp(d.saldo)}`).join(', ')}${conSaldo.length > 6 ? '…' : ''}).` });
+      if (exp.saldo > total) c.push({ nivel: 'aviso', texto: `El saldo del Mayor Aux (${clp(exp.saldo)}) supera los documentos del devengo (${clp(total)}): quedan ${clp(exp.saldo - total)} sin aplicar.` });
+      else if (exp.saldo < total) c.push({ nivel: 'aviso', texto: `El saldo del Mayor Aux (${clp(exp.saldo)}) no alcanza para todos los documentos del devengo (${clp(total)}): el último se abona.` });
+    }
+    const sinSaldo = exp.devengos.filter((d) => !(d.saldo > 0));
+    if (sinSaldo.length && conSaldo.length) c.push({ nivel: 'aviso', texto: `Sin saldo en el devengo (no se aplican): ${sinSaldo.map(nombreDoc).join(', ')}.` });
+    if (exp.otrosRuts && exp.otrosRuts.length) c.push({ nivel: 'aviso', texto: `El devengo trae documentos de otro RUT (${exp.otrosRuts.join(', ')}): no se usaron.` });
     return c;
   }
 
-  /** Revisión de una carpeta de devolución: informe de deuda en 0 => procede (prioridad 1). */
-  function revisarDevolucion(exp, saldo, rut) {
+  /** Revisión de una devolución: informe de deuda en $0 => procede. exp: { rut, mayores, informes, saldo }. */
+  function revisarDevolucion(exp) {
     const c = [];
     const inf = exp.informes[exp.informes.length - 1];
-    if (!inf) c.push({ nivel: 'error', texto: 'Falta el informe de deuda: no se puede confirmar que proceda la devolución (prioridad 1).' });
-    else if (inf.total === 0) c.push({ nivel: 'ok', texto: `Informe de deuda al ${inf.fecha || '—'}: sin deuda (total $0). Procede la devolución.` });
+    if (!exp.mayores.length) c.push({ nivel: 'error', texto: 'Falta el Mayor Aux de este cliente.' });
+    if (!inf) c.push({ nivel: 'error', texto: 'Falta el informe de deuda de este cliente: no se puede confirmar que proceda la devolución.' });
+    else if (!inf.totalLeido && !inf.documentos.length) c.push({ nivel: 'error', texto: 'No se pudo leer el total del informe de deuda: revísalo a mano.' });
+    else if (inf.total === 0) c.push({ nivel: 'ok', texto: `Informe de deuda${inf.fecha ? ` al ${inf.fecha}` : ''}: sin deuda (total $0). Procede la devolución.` });
     else {
       const docs = inf.documentos.slice(0, 6).map((d) => `${nombreDoc(d)} ${clp(d.total)}`).join(', ');
-      c.push({ nivel: 'error', texto: `No procede la devolución: el informe de deuda al ${inf.fecha || '—'} registra deuda por ${clp(inf.total)}${docs ? ` (${docs}${inf.documentos.length > 6 ? '…' : ''})` : ''}. Evalúa aplicar el saldo a la deuda.` });
+      c.push({ nivel: 'error', texto: `No procede la devolución: el informe de deuda${inf.fecha ? ` al ${inf.fecha}` : ''} registra deuda por ${clp(inf.total)}${docs ? ` (${docs}${inf.documentos.length > 6 ? '…' : ''})` : ''}. Evalúa aplicar el saldo a la deuda.` });
     }
-    if (inf && rut && inf.rut && rutClave(inf.rut, inf.dv) !== rut) c.push({ nivel: 'error', texto: `El informe de deuda es de otro RUT (${fmt.formatRut(inf.rut, inf.dv)}).` });
-    c.push({ nivel: 'ok', texto: `Mayor Aux: saldo a devolver ${clp(saldo)}.` });
-    revisarComplementos(exp, c, saldo);
+    if (inf && inf.rut && exp.rut && rutClave(inf.rut, inf.dv) !== exp.rut) c.push({ nivel: 'error', texto: `El informe de deuda es de otro RUT (${fmt.formatRut(inf.rut, inf.dv)}).` });
+    if (exp.mayores.length) c.push({ nivel: 'ok', texto: `Mayor Aux (${exp.mayores.join(', ')}): saldo a devolver ${clp(exp.saldo)}.` });
     return c;
   }
 
-  function revisarComplementos(exp, c, saldo) {
-    for (const d of exp.devengos || []) c.push({ nivel: 'ok', texto: `Devengo ${d.docto} ${d.numero}: saldo ${clp(d.saldo)}, ${d.estado.toLowerCase()} (vence ${d.vencimiento}).` });
-    const vistos = new Set();
-    for (const m of exp.memos || []) {
-      const base = String(m.archivo || '').replace(/\.[^.]+$/, '').toUpperCase();
-      if (!m.numero && vistos.has(base)) continue;
-      vistos.add(base);
-      const nombre = m.numero ? `el memorándum N° ${m.numero}${m.fecha ? ` del ${m.fecha}` : ''}` : `un memo (${m.archivo})`;
-      c.push({ nivel: 'aviso', texto: `La carpeta ya incluye ${nombre}${m.firmado ? ', firmado' : ''}: revisa que la aplicación no se haya emitido antes.` });
-    }
-    for (const o of exp.oficios || []) c.push({ nivel: 'aviso', texto: `La carpeta ya incluye un oficio de devolución (${o.archivo}): revisa que no se haya emitido antes.` });
-    if (exp.informes && exp.informes.length && exp.tipo === 'aplicar') {
-      const inf = exp.informes[exp.informes.length - 1];
-      c.push({ nivel: 'ok', texto: `Informe de deuda al ${inf.fecha || '—'}: ${inf.documentos.length} documento(s) pendiente(s) por ${clp(inf.total)}.` });
-    }
-    void saldo;
-  }
-
-  /**
-   * Revisa los documentos a aplicar contra el informe de deuda y los devengos (prioridad 2).
-   * `docs`: [{ tipo, numero, monto }]. Devuelve avisos.
-   */
-  function verificarDocumentos(docs, informes, devengos) {
-    const a = [];
-    const inf = informes[informes.length - 1];
-    const pendientes = [];
-    for (const d of docs) {
-      const n = String(d.numero ?? '').trim();
-      if (!n) continue;
-      const enInf = inf ? inf.documentos.find((x) => x.numero === n) : null;
-      if (inf && !enInf) a.push({ nivel: 'aviso', texto: `${nombreDoc(d)} no aparece en el informe de deuda al ${inf.fecha}: puede estar pagado.` });
-      else if (enInf && Number(d.monto) > 0 && enInf.monto !== Number(d.monto)) a.push({ nivel: 'aviso', texto: `${nombreDoc(d)}: el correo indica ${clp(d.monto)} y el informe de deuda ${clp(enInf.monto)}.` });
-      else if (enInf) pendientes.push(nombreDoc(d));
-      const dev = devengos.find((x) => x.numero === n);
-      if (dev && Number(d.monto) > 0 && dev.saldo < Number(d.monto) && !/ABONAR/i.test(d.docto || '')) a.push({ nivel: 'aviso', texto: `${nombreDoc(d)}: el devengo tiene saldo ${clp(dev.saldo)}.` });
-    }
-    if (pendientes.length) a.unshift({ nivel: 'ok', texto: pendientes.length === docs.length ? `Los ${pendientes.length} documento(s) del correo siguen pendientes en el informe de deuda al ${inf.fecha}.` : `Siguen pendientes en el informe de deuda: ${pendientes.join(', ')}.` });
-    return a;
-  }
-
-  /**
-   * Veredicto de la carpeta según sus revisiones: { clase, texto }.
-   */
+  /** Veredicto según las revisiones: { clase, texto }. */
   function veredicto(tipo, checks) {
     const error = checks.some((c) => c.nivel === 'error');
     const aviso = checks.some((c) => c.nivel === 'aviso');
     if (tipo === 'devolver') {
-      const noProcede = checks.some((c) => c.nivel === 'error' && /No procede/.test(c.texto));
-      if (noProcede) return { clase: 'error', texto: 'No procede la devolución' };
+      if (checks.some((c) => c.nivel === 'error' && /No procede/.test(c.texto))) return { clase: 'error', texto: 'No procede la devolución' };
       if (error) return { clase: 'error', texto: 'Faltan antecedentes' };
       return { clase: aviso ? 'aviso' : 'ok', texto: aviso ? 'Procede devolución · revisar avisos' : 'Procede devolución' };
     }
-    if (error) return { clase: 'error', texto: 'Falta la autorización del cliente' };
+    if (error) return { clase: 'error', texto: 'Faltan antecedentes' };
     return { clase: aviso ? 'aviso' : 'ok', texto: aviso ? 'Lista para aplicar · revisar avisos' : 'Lista para aplicar' };
   }
 
-  /** Carpeta (ruta) a la que pertenece un archivo: la de su padre, o '' si se subió suelto. */
-  function carpetaDe(ruta) {
-    const partes = String(ruta ?? '').split('/').filter(Boolean);
-    return partes.length > 1 ? partes.slice(0, -1).join('/') : '';
-  }
-
   return {
-    ignorar, clasificar, leerInformeDeuda, leerDevengo, leerMemo, leerBancoTexto, leerOficio,
-    mensajes, revisarCorreoAplicacion, revisarAplicacion, revisarDevolucion, verificarDocumentos, veredicto,
-    carpetaDe, rutClave, esDgac,
+    ignorar, formato, separarRut, leerInformeDeuda, leerDevengo, devengoDesdeAoa, informeDesdeAoa,
+    devengoDesdeLectura, informeDesdeLectura, mayorDesdeLectura, aoaTexto, CABECERA_MAYOR,
+    revisarAplicacion, revisarDevolucion, veredicto, rutClave,
   };
 });

@@ -307,3 +307,19 @@ test('los finalizados quedan fuera del cálculo de empresas', () => {
 test('ultimaGestion toma el último paso numerado', () => {
   assert.equal(parser.ultimaGestion('1) Correo a cliente 2 ) Cliente responde. 12)Correo final'), 'Correo final');
 });
+
+test('columna "Gestión realizada durante el mes …": define la categoría y las empresas pendientes por RUT', () => {
+  const H = ['Responsable', 'COD. AUX.', 'DV', 'RAZÓN SOCIAL', 'DOC.', 'NRO.', 'FECHA', 'SALDO', 'XX', 'Gestión realizada durante el mes Febrero', 'Gestión realizada general'];
+  const f = (rut, razon, nro, gest) => ['Yanina', rut, 1, razon, 'EFE', nro, '01-07-2026', 10, 'ACREEDOR', gest, '1) correo'];
+  const parsed = parser.parseAoa([H,
+    f(1, 'UNO', 1, 'APLICAR'), f(1, 'UNO', 2, 'correo enviado 30-11-2026'),
+    f(2, 'DOS', 3, 'DEVOLVER'), f(3, 'TRES', 4, 'FINALIZADO OF N° 12'), f(4, 'CUATRO', 5, ''), f(4, 'CUATRO SPA', 6, 'revisar')]);
+  assert.ok(parsed.tieneEstado);
+  assert.equal(parsed.tituloGestionMes, 'Gestión realizada durante el mes Febrero');
+  assert.deepEqual(parsed.rows.map((r) => r.categoria), ['APLICAR', 'CORREO ENVIADO', 'DEVOLVER', 'FINALIZADO', 'SIN ESTADO', 'OTRO']);
+  const rows = parser.vigentes(parser.consolidar(parsed.rows));
+  const r = resumen.compute(rows, [], [], HOY);
+  assert.equal(r.empresasTotal, 4, 'sin la empresa FINALIZADO, por razón social');
+  assert.equal(r.empresasPendientes, 2, 'RUT 1 (correo enviado) y RUT 4 (dos razones sociales, un RUT)');
+  assert.deepEqual(r.listado.map((x) => x.nro), ['2', '5', '6']);
+});

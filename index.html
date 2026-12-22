@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión IPE</title>
-  <link rel="stylesheet" href="css/styles.css?v=20261215">
+  <link rel="stylesheet" href="css/styles.css?v=20261221">
 </head>
 <body>
   <header class="top">
@@ -25,7 +25,7 @@
         <a class="menu-op" href="#ingresos">
           <span class="menu-icono" aria-hidden="true">💼</span>
           <strong>Sección Gestión de ingresos</strong>
-          <span class="muted">Actualizar la gestión realizada y preparar aplicaciones y devoluciones de ingresos percibidos en exceso.</span>
+          <span class="muted">Gestión del mes, aplicaciones y devoluciones de ingresos percibidos en exceso.</span>
         </a>
         <a class="menu-op" href="#ventas">
           <span class="menu-icono" aria-hidden="true">🧾</span>
@@ -38,20 +38,15 @@
     <section class="vista" data-vista="ingresos" hidden>
       <h2 class="vista-titulo">Gestión de ingresos</h2>
       <div class="menu-grid">
-        <a class="menu-op" href="#ingresos/actualizar">
-          <span class="menu-icono" aria-hidden="true">1</span>
-          <strong>Actualizar gestión realizada</strong>
-          <span class="muted">Copia la columna "Gestión realizada" del Excel de un responsable al Excel IPE del mes.</span>
-        </a>
         <a class="menu-op" href="#ingresos/aplicaciones">
-          <span class="menu-icono" aria-hidden="true">2</span>
-          <strong>Aplicaciones y devoluciones</strong>
-          <span class="muted">Carga el Excel IPE del mes: resumen y alertas, memos de aplicación, devoluciones e historiales.</span>
+          <span class="menu-icono" aria-hidden="true">1</span>
+          <strong>Gestión del mes: aplicaciones y devoluciones</strong>
+          <span class="muted">Sube el Excel sin actualizar y el Excel con la "Gestión realizada durante el mes" actualizada: la app genera el Excel resultante y prepara los memos de aplicación (APLICAR) y las devoluciones (DEVOLVER).</span>
         </a>
         <a class="menu-op" href="#ingresos/carpetas">
-          <span class="menu-icono" aria-hidden="true">3</span>
+          <span class="menu-icono" aria-hidden="true">2</span>
           <strong>Carpetas externas</strong>
-          <span class="muted">Sube la carpeta de un cliente (correo, Mayor Aux, informe de deuda…) y la app deja lista la aplicación o la devolución.</span>
+          <span class="muted">Aplicaciones: sube el devengo y el Mayor Aux. Devoluciones: sube el informe de deuda y el Mayor Aux. La app deja listo el caso.</span>
         </a>
       </div>
     </section>
@@ -62,25 +57,36 @@
         <a class="menu-op" href="#ingresos/carpetas/aplicaciones">
           <span class="menu-icono" aria-hidden="true">A</span>
           <strong>Aplicaciones</strong>
-          <span class="muted">Revisa el correo en que el cliente autoriza la aplicación y prepara el memo con los documentos a aplicar.</span>
+          <span class="muted">Sube el devengo (documentos de cobro) y el Mayor Aux (ingresos anticipados): la app prepara el memo con los documentos a aplicar.</span>
         </a>
         <a class="menu-op" href="#ingresos/carpetas/devoluciones">
           <span class="menu-icono" aria-hidden="true">D</span>
           <strong>Devoluciones</strong>
-          <span class="muted">Revisa el Mayor Aux y el informe de deuda (si la deuda es $0, procede) y prepara el oficio de devolución.</span>
+          <span class="muted">Sube el informe de deuda y el Mayor Aux: si la deuda es $0, procede y la app prepara el oficio de devolución.</span>
         </a>
       </div>
     </section>
 
     <section class="vista" data-vista="ingresos/carpetas/aplicaciones" hidden>
-      <div class="card drop carpeta-carga" data-carpeta="aplicar">
-        <strong>Sube la carpeta con los antecedentes de la aplicación</strong>
-        <span class="muted">Correo del cliente autorizando la aplicación, Mayor Aux (Excel) e informe de deuda; también devengos y memos, como antecedentes complementarios. Puedes subir la carpeta completa, varias carpetas (una por cliente) o los archivos sueltos, o arrastrarlos aquí.</span>
-        <span class="actions">
-          <label class="primary file-btn">Seleccionar carpeta<input type="file" data-carpeta-dir webkitdirectory multiple hidden></label>
-          <label class="secondary file-btn">Seleccionar archivos<input type="file" data-carpeta-archivos multiple accept=".pdf,.xlsx,.xlsm,.xls,.docx,.doc,image/*" hidden></label>
-        </span>
-        <p class="muted aviso-imagen">Los archivos se leen en este navegador. Solo las imágenes de los correos (por ejemplo, la tabla de documentos por pagar) se envían a Claude (Anthropic) para leerlas; no se guardan.</p>
+      <div class="card carpeta-carga" data-carpeta="aplicar">
+        <h2>Antecedentes de la aplicación</h2>
+        <p class="muted">Sube los dos antecedentes del cliente, en Excel, PDF o imagen (o arrástralos a su casilla), y presiona <b>Generar caso a aplicar</b>.</p>
+        <div class="antecedentes">
+          <div class="antecedente drop" data-antecedente="devengo">
+            <strong>1. Devengo (devengamiento o devengaciones)</strong>
+            <span class="muted">Detalle de los documentos de cobro del cliente.</span>
+            <label class="secondary file-btn">Seleccionar archivo(s)<input type="file" data-tipo="devengo" multiple accept=".pdf,.xlsx,.xlsm,.xls,image/*" hidden></label>
+            <ul class="archivos" data-lista></ul>
+          </div>
+          <div class="antecedente drop" data-antecedente="mayor">
+            <strong>2. Mayor Aux (MAYOR AUX o MAYOR AUXILIAR)</strong>
+            <span class="muted">Detalle de los ingresos anticipados del cliente.</span>
+            <label class="secondary file-btn">Seleccionar archivo(s)<input type="file" data-tipo="mayor" multiple accept=".pdf,.xlsx,.xlsm,.xls,image/*" hidden></label>
+            <ul class="archivos" data-lista></ul>
+          </div>
+        </div>
+        <p class="actions"><button class="primary" data-generar disabled>Generar caso a aplicar</button></p>
+        <p class="muted aviso-imagen">Los Excel del Mayor Aux y los PDF del sistema (devengo, informe de deuda) se leen en este navegador. Las imágenes, los PDF escaneados y las tablas con otro formato se envían a Claude (Anthropic) para leerlas; no se guardan.</p>
         <p data-carpeta-estado role="status"></p>
         <p class="lectura-global" data-carpeta-lectura role="status"></p>
       </div>
@@ -88,14 +94,25 @@
     </section>
 
     <section class="vista" data-vista="ingresos/carpetas/devoluciones" hidden>
-      <div class="card drop carpeta-carga" data-carpeta="devolver">
-        <strong>Sube la carpeta con los antecedentes de la devolución</strong>
-        <span class="muted">Mayor Aux (Excel) e informe de deuda; también correos con datos bancarios u oficios anteriores, como antecedentes complementarios. Puedes subir la carpeta completa, varias carpetas (una por cliente) o los archivos sueltos, o arrastrarlos aquí.</span>
-        <span class="actions">
-          <label class="primary file-btn">Seleccionar carpeta<input type="file" data-carpeta-dir webkitdirectory multiple hidden></label>
-          <label class="secondary file-btn">Seleccionar archivos<input type="file" data-carpeta-archivos multiple accept=".pdf,.xlsx,.xlsm,.xls,.docx,.doc,image/*" hidden></label>
-        </span>
-        <p class="muted aviso-imagen">Los archivos se leen en este navegador. Solo las imágenes de correos con datos bancarios se envían a Claude (Anthropic) para leerlas; no se guardan.</p>
+      <div class="card carpeta-carga" data-carpeta="devolver">
+        <h2>Antecedentes de la devolución</h2>
+        <p class="muted">Sube los dos antecedentes del cliente, en Excel, PDF o imagen (o arrástralos a su casilla), y presiona <b>Generar caso a devolver</b>.</p>
+        <div class="antecedentes">
+          <div class="antecedente drop" data-antecedente="informe">
+            <strong>1. Informe de deuda</strong>
+            <span class="muted">Si la deuda total es $0, procede la devolución.</span>
+            <label class="secondary file-btn">Seleccionar archivo(s)<input type="file" data-tipo="informe" multiple accept=".pdf,.xlsx,.xlsm,.xls,image/*" hidden></label>
+            <ul class="archivos" data-lista></ul>
+          </div>
+          <div class="antecedente drop" data-antecedente="mayor">
+            <strong>2. Mayor Aux (MAYOR AUX o MAYOR AUXILIAR)</strong>
+            <span class="muted">Detalle de los ingresos anticipados del cliente.</span>
+            <label class="secondary file-btn">Seleccionar archivo(s)<input type="file" data-tipo="mayor" multiple accept=".pdf,.xlsx,.xlsm,.xls,image/*" hidden></label>
+            <ul class="archivos" data-lista></ul>
+          </div>
+        </div>
+        <p class="actions"><button class="primary" data-generar disabled>Generar caso a devolver</button></p>
+        <p class="muted aviso-imagen">Los Excel del Mayor Aux y los PDF del sistema (devengo, informe de deuda) se leen en este navegador. Las imágenes, los PDF escaneados y las tablas con otro formato se envían a Claude (Anthropic) para leerlas; no se guardan.</p>
         <p data-carpeta-estado role="status"></p>
         <p class="lectura-global" data-carpeta-lectura role="status"></p>
       </div>
@@ -109,13 +126,14 @@
       </div>
     </section>
 
-    <section id="actualizar" class="card vista" data-vista="ingresos/actualizar" hidden>
-        <h2>Actualizar "Gestión realizada" desde el Excel de un responsable</h2>
-        <p class="muted act-ayuda">Copia la columna <b>Gestión realizada</b> del Excel actualizado por un responsable al Excel IPE del mes, <b>solo en los registros de ese responsable</b>. Los registros se identifican por <b>COD. AUX.</b>, <b>DOC.</b> y <b>NRO.</b> (y por el <b>COMPROB.</b> cuando un documento se repite). El resto del libro (otras columnas, hojas, formato y fórmulas) no se modifica.</p>
+    <div class="vista" data-vista="ingresos/aplicaciones" hidden>
+    <section id="actualizar" class="card">
+        <h2>1. Actualiza la gestión del mes</h2>
+        <p class="muted act-ayuda">Sube el <b>Excel sin actualizar</b> y el <b>Excel actualizado</b>. La app busca en ambos la columna <b>"Gestión realizada durante el mes …"</b> (Diciembre, Enero, Febrero…, en la columna que esté) y la compara por <b>RUT</b>, <b>Cliente</b>, <b>DOC.</b> y <b>NRO.</b>, solo en los registros del responsable elegido (por defecto, <b>Yanina</b>). Con el Excel resultante se generan los casos: <b>APLICAR</b> → memo de aplicación, <b>DEVOLVER</b> → devolución, <b>FINALIZADO</b> → no se cuenta; lo demás queda como empresa pendiente.</p>
         <div class="form">
-          <label>1. Excel por actualizar (Excel IPE del mes)<input type="file" id="act-destino" accept=".xlsx,.xlsm"></label>
-          <label>2. Excel actualizado (del responsable)<input type="file" id="act-origen" accept=".xlsx,.xlsm"></label>
-          <label id="act-hoja-wrap" hidden>Hoja a actualizar<select id="act-hoja"></select></label>
+          <label>Excel sin actualizar<input type="file" id="act-destino" accept=".xlsx,.xlsm"></label>
+          <label>Excel actualizado<input type="file" id="act-origen" accept=".xlsx,.xlsm"></label>
+          <label id="act-hoja-wrap" hidden>Hoja<select id="act-hoja"></select></label>
           <label id="act-resp-wrap" hidden>Responsable<select id="act-resp"></select></label>
         </div>
         <p id="act-estado" class="muted"></p>
@@ -123,23 +141,22 @@
           <div id="act-resumen" class="notice ok-notice"></div>
           <div id="act-tabla" class="scroll"></div>
           <p class="act-botones">
-            <button id="act-descargar" class="primary">Descargar Excel actualizado</button>
-            <button id="act-usar" class="secondary">Descargar y cargarlo en la app</button>
+            <button id="act-usar" class="primary">Generar casos de aplicación y devolución</button>
+            <button id="act-descargar" class="secondary">Descargar Excel actualizado</button>
           </p>
         </div>
     </section>
 
-    <div class="vista" data-vista="ingresos/aplicaciones" hidden>
     <section id="carga" class="card drop">
       <label for="archivo" class="drop-label">
-        <strong>Selecciona o arrastra el Excel IPE del mes</strong>
-        <span>(ej. "NUEVO IPE Septiembre 2026.xlsx")</span>
+        <strong>¿Ya tienes el Excel actualizado del mes? Selecciónalo o arrástralo aquí</strong>
+        <span>(ej. "ACTUALIZADO DICIEMBRE 2026.xlsx"): se generan los casos sin comparar.</span>
       </label>
       <input type="file" id="archivo" accept=".xlsx,.xls,.xlsm">
       <p id="estado-carga" class="muted"></p>
       <p id="selector-hoja" hidden><label>Hoja del Excel: <select id="sel-hoja"></select></label></p>
       <div id="aviso-estado" class="notice" hidden>
-        <p>Esta hoja no tiene la columna <b>MI GESTION</b> (APLICAR, DEVOLVER, correo enviado…), por lo que todavía no se pueden preparar memos ni devoluciones.</p>
+        <p>Esta hoja no tiene la columna <b>"Gestión realizada durante el mes …"</b> ni <b>MI GESTION</b> (APLICAR, DEVOLVER, correo enviado…), por lo que todavía no se pueden preparar memos ni devoluciones.</p>
         <p>Puedes <b>copiar MI GESTION y TIPO DE IPE desde el Excel del mes anterior</b>: los registros que ya existían toman sus datos y los nuevos quedan sin estado.</p>
         <label class="primary file-btn">Copiar desde el Excel del mes anterior<input type="file" id="archivo-anterior" accept=".xlsx,.xls,.xlsm" hidden></label>
       </div>
@@ -156,6 +173,7 @@
         <h2>Datos de los documentos</h2>
         <div class="form">
           <label>Fecha de los documentos (se registra en el historial)<input type="date" id="cfg-fecha"></label>
+          <label id="cfg-resp-wrap" hidden>Responsable de los casos<select id="cfg-resp"></select></label>
         </div>
       </div>
 
@@ -249,17 +267,17 @@
   <script src="js/format.js?v=20261113"></script>
   <script src="js/glosas.js?v=20261113"></script>
   <script src="js/movimientos.js?v=20261113"></script>
-  <script src="js/parser.js?v=20261130"></script>
-  <script src="js/actualizacion.js?v=20261130"></script>
+  <script src="js/parser.js?v=20261221"></script>
+  <script src="js/actualizacion.js?v=20261221"></script>
   <script src="js/memo.js?v=20261113"></script>
   <script src="js/devoluciones.js?v=20261113"></script>
-  <script src="js/resumen.js?v=20261113"></script>
+  <script src="js/resumen.js?v=20261221"></script>
   <script src="js/extraccion.js?v=20261113"></script>
-  <script src="js/lectura.js?v=20261113"></script>
+  <script src="js/lectura.js?v=20261221"></script>
   <script src="js/plantilla.js?v=20261113"></script>
-  <script src="js/pdftexto.js?v=20261215"></script>
-  <script src="js/carpetas.js?v=20261215"></script>
-  <script src="js/navegacion.js?v=20261215"></script>
-  <script src="js/app.js?v=20261215b"></script>
+  <script src="js/pdftexto.js?v=20261221"></script>
+  <script src="js/carpetas.js?v=20261221"></script>
+  <script src="js/navegacion.js?v=20261221"></script>
+  <script src="js/app.js?v=20261221"></script>
 </body>
 </html>

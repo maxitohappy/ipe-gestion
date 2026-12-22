@@ -86,6 +86,7 @@
 
   async function handleFile(file) {
     if (!file || !confirmarReemplazo('mensual')) return;
+    state.responsable = undefined;
     $('estado-carga').textContent = MSG_LEYENDO;
     await pausa();
     try {
@@ -142,6 +143,11 @@
     state.rowsBase = rowsBase;
     // Un mismo IPE con movimientos DEUDOR y ACREEDOR se muestra como un solo registro con el saldo neto.
     state.rows = parser.vigentes(parser.consolidar(rowsBase));
+    if (contexto === 'mensual') {
+      prepararResponsables(rowsBase);
+      const quien = actualizacion.normNombre(state.responsable);
+      if (quien) state.rows = state.rows.filter((r) => actualizacion.normNombre(r.responsable) === quien);
+    } else $('cfg-resp-wrap').hidden = true;
     state.tieneEstado = tieneEstado;
     reconstruir();
 
@@ -155,6 +161,18 @@
     }
     renderTodo();
     mostrarContexto(Navegacion.actual());
+  }
+
+  /** Selector "Responsable de los casos": por defecto el de la actualización o Yanina (si está en el Excel). */
+  function prepararResponsables(rowsBase) {
+    const lista = actualizacion.responsables(rowsBase);
+    const buscar = (n) => n && lista.find((r) => actualizacion.normNombre(r.nombre) === actualizacion.normNombre(n));
+    if (state.responsable === undefined || (state.responsable && !buscar(state.responsable))) {
+      state.responsable = (buscar(state.respPreferido) || buscar(RESPONSABLE_DEFECTO) || { nombre: '' }).nombre;
+    }
+    $('cfg-resp').innerHTML = `<option value="">Todos (${rowsBase.length})</option>` + lista.map((r) =>
+      `<option value="${esc(r.nombre)}" ${r.nombre === state.responsable ? 'selected' : ''}>${esc(r.nombre)} (${r.n})</option>`).join('');
+    $('cfg-resp-wrap').hidden = !lista.length;
   }
 
   function reconstruir() {
@@ -245,7 +263,7 @@
       ['Empresas (total, por razón social)', r.empresasTotal],
       ['Empresas en Memos (APLICAR)', r.empresasMemos],
       ['Empresas en Devoluciones', r.empresasDevoluciones],
-      ['Empresas pendientes', r.empresasPendientes],
+      ["Empresas pendientes (por RUT)", r.empresasPendientes],
     ];
     $('kpis').innerHTML = kpis.map(([l, v]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div></div>`).join('');
     renderListado();
@@ -257,7 +275,7 @@
     const lista = (state.listado || []).filter((r) => (!fb || r.bandera === fb)
       && (!q || `${r.razon} ${r.rutFmt} ${r.rut} ${r.doc} ${r.nro}`.toLowerCase().includes(q)));
     $('listado').innerHTML = lista.length
-      ? `<table><thead><tr><th class="n">N°</th><th>MI GESTION</th><th>Categoría</th><th>Empresa</th><th>RUT</th><th>Doc.</th><th>Nro.</th><th>Fecha</th><th class="n">Saldo</th></tr></thead><tbody>
+      ? `<table><thead><tr><th class="n">N°</th><th>${esc(state.parsed?.tituloGestionMes || 'MI GESTION')}</th><th>Categoría</th><th>Empresa</th><th>RUT</th><th>Doc.</th><th>Nro.</th><th>Fecha</th><th class="n">Saldo</th></tr></thead><tbody>
         ${lista.map((r, i) => `<tr class="${r.naturaleza === 'DEUDOR' ? 'deudor' : ''}">
           <td class="n">${i + 1}</td><td>${esc(r.estado)}</td><td>${flagHtml(r.fecha)}</td><td>${esc(r.razon)}</td>
           <td class="nowrap">${esc(r.rutFmt)}</td><td>${esc(r.doc)}</td><td>${esc(r.nro)}</td>
@@ -339,7 +357,7 @@
     const l = g.lectura;
     if (!l) return '<div class="lectura" data-lectura></div>';
     return `<div class="lectura" data-lectura>
-        <details><summary>${esc(l.resumen)} Revisa los datos antes de descargar. <b>Ver imagen</b></summary><img src="${l.imagen}" alt="Imagen del correo leída"></details>
+        ${l.imagen ? `<details><summary>${esc(l.resumen)} Revisa los datos antes de descargar. <b>Ver imagen</b></summary><img src="${l.imagen}" alt="Imagen del correo leída"></details>` : `<p>${esc(l.resumen)} Revisa los datos antes de descargar.</p>`}
         ${l.avisos.length ? `<ul class="warnings">${l.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
       </div>`;
   }
@@ -834,7 +852,7 @@
   // ---------- vistas: la sección de memos y devoluciones se comparte entre el Excel del mes y las carpetas ----------
   const CONTEXTOS = { 'ingresos/aplicaciones': 'mensual', 'ingresos/carpetas/aplicaciones': 'carpeta-aplicar', 'ingresos/carpetas/devoluciones': 'carpeta-devolver' };
   const PESTANAS = { 'carpeta-aplicar': ['memos', 'historial'], 'carpeta-devolver': ['devoluciones', 'historial-dev'] };
-  const NOMBRE_CONTEXTO = { mensual: 'el Excel del mes', 'carpeta-aplicar': 'una carpeta de aplicaciones', 'carpeta-devolver': 'una carpeta de devoluciones' };
+  const NOMBRE_CONTEXTO = { mensual: 'el Excel del mes', 'carpeta-aplicar': 'Carpetas externas (aplicaciones)', 'carpeta-devolver': 'Carpetas externas (devoluciones)' };
 
   function elegirPestana(b) {
     if (!b) return;
@@ -864,12 +882,14 @@
   }
 
   // ---------- carpetas externas ----------
-  const TIPO_ANTECEDENTE = {
-    mayor: 'Mayor Aux', informe: 'Informe de deuda', devengo: 'Devengo', correo: 'Correo', memo: 'Memo', oficio: 'Oficio de devolución',
-    imagen: 'Imagen', otro: 'No reconocido',
-  };
+  // Aplicaciones: devengo + Mayor Aux. Devoluciones: informe de deuda + Mayor Aux. Cada uno en Excel, PDF o imagen.
+  const ANTECEDENTES = { aplicar: ['devengo', 'mayor'], devolver: ['informe', 'mayor'] };
+  const NOMBRE_ANT = { devengo: 'Devengo', mayor: 'Mayor Aux', informe: 'Informe de deuda' };
+  const ACCION_ANT = { devengo: 'leer_devengo', mayor: 'leer_mayor', informe: 'leer_informe_deuda' };
+  const subidos = { aplicar: { devengo: [], mayor: [] }, devolver: { informe: [], mayor: [] } };
   const rutDe = (g) => carpetas.rutClave(g.rut, g.dv);
   const expedienteDe = (g) => (state.carpeta ? state.carpeta.porRut.get(rutDe(g)) : null);
+  const SIN_RUT = carpetas.rutClave('', '');
 
   /** Descompresión zlib con la API del navegador (los PDF usan FlateDecode). */
   async function inflar(bytes) {
@@ -896,178 +916,133 @@
     return out;
   }
 
-  /** Texto del PDF en orden de lectura, con las imágenes intercaladas donde aparecen. */
-  async function leerPdf(file) {
-    const doc = await pdfTexto.abrir(new Uint8Array(await file.arrayBuffer()), inflar);
-    const entradas = [];
-    doc.paginas.forEach((p, pi) => {
-      const ls = pdfTexto.lineas(p).map((l) => ({ y: l.y, texto: l.texto }));
-      const im = p.imagenes.map((i) => ({ y: i.y + i.alto, imagen: { ...i, pagina: pi + 1 } }));
-      [...ls, ...im].sort((a, b) => b.y - a.y).forEach((e) => entradas.push(e));
-    });
-    return { doc, entradas, lineas: entradas.filter((e) => e.texto !== undefined).map((e) => e.texto) };
-  }
-
-  /** Imagen incrustada en un PDF, como archivo PNG/JPEG para enviarla a leer. */
-  async function imagenPdf(doc, num) {
-    const im = await doc.imagen(num);
-    if (!im || !im.datos) throw new Error('no se pudo extraer la imagen del PDF.');
-    if (im.filtro === 'DCTDecode') return new Blob([im.datos], { type: 'image/jpeg' });
-    if (im.bits !== 8 || ![1, 3, 4].includes(im.componentes)) throw new Error('la imagen del PDF tiene un formato no soportado.');
-    const { ancho, alto, componentes: n, datos } = im;
-    const lienzo = document.createElement('canvas');
-    lienzo.width = ancho;
-    lienzo.height = alto;
-    const ctx = lienzo.getContext('2d');
-    const img = ctx.createImageData(ancho, alto);
-    for (let i = 0, j = 0; i < ancho * alto; i++, j += n) {
-      let r; let g; let b;
-      if (n === 1) { r = datos[j]; g = r; b = r; } else if (n === 3) { r = datos[j]; g = datos[j + 1]; b = datos[j + 2]; } else {
-        const k = datos[j + 3];
-        r = 255 - Math.min(255, datos[j] + k); g = 255 - Math.min(255, datos[j + 1] + k); b = 255 - Math.min(255, datos[j + 2] + k);
-      }
-      img.data[4 * i] = r; img.data[4 * i + 1] = g; img.data[4 * i + 2] = b; img.data[4 * i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    return new Promise((res, rej) => lienzo.toBlob((bl) => (bl ? res(bl) : rej(new Error('no se pudo convertir la imagen.'))), 'image/png'));
-  }
-
-  async function textoDocx(file) {
-    const zip = new PizZip(await file.arrayBuffer());
-    const doc = zip.file('word/document.xml');
-    const xml = doc ? doc.asText() : '';
-    return xml.replace(/<w:tab\/>/g, ' ').replace(/<w:br\/>/g, '\n').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '')
-      .replace(/&(amp|lt|gt|quot|apos);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[e]));
-  }
-
-  /** Lee un archivo de la carpeta y lo interpreta según su tipo. */
-  async function leerAntecedente({ file, ruta }) {
-    const nombre = file.name;
-    const a = { nombre, ruta: ruta || nombre, carpeta: carpetas.carpetaDe(ruta || nombre), file, tipo: 'otro' };
+  /** Texto de un PDF por líneas, en orden de lectura ([] si es escaneado o no se puede leer). */
+  async function lineasPdf(file) {
     try {
-      if (/\.xls[xm]?$/i.test(nombre)) {
-        try {
-          const libro = await leerLibro(file);
-          const filas = parser.parseAoa(leerHoja(libro, libro.elegida.nombre)).rows;
-          const ruts = new Set(filas.map((r) => carpetas.rutClave(r.rut, r.dv)));
-          if (ruts.size > 1) {
-            a.nota = `Excel con ${ruts.size} clientes: no es el Mayor Aux de un cliente y no se usó.`;
-            return a;
-          }
-          a.filas = filas;
-          a.tipo = 'mayor';
-        } catch (err) {
-          a.nota = 'Excel sin las columnas del Mayor Aux (COD. AUX., RAZÓN SOCIAL, DOC., NRO., SALDO).';
-        }
-        return a;
-      }
-      let lineas = null;
-      if (/\.pdf$/i.test(nombre)) {
-        a.pdf = await leerPdf(file);
-        lineas = a.pdf.lineas;
-        a.tipo = carpetas.clasificar(nombre, lineas.join('\n'));
-        if (!lineas.length) a.nota = 'PDF sin texto (escaneado): revísalo a mano o sube la imagen.';
-      } else if (/\.docx$/i.test(nombre)) {
-        a.texto = await textoDocx(file);
-        lineas = a.texto.split('\n').map((l) => l.trim()).filter(Boolean);
-        a.tipo = carpetas.clasificar(nombre, a.texto);
-      } else {
-        a.tipo = carpetas.clasificar(nombre, '');
-        if (/\.doc$/i.test(nombre)) a.nota = 'Word antiguo (.doc): solo se reconoce por el nombre.';
-      }
-      if (a.tipo === 'informe' && lineas) a.informe = carpetas.leerInformeDeuda(lineas);
-      else if (a.tipo === 'devengo' && lineas) a.devengos = carpetas.leerDevengo(lineas);
-      else if (a.tipo === 'memo') a.memo = { ...(lineas ? carpetas.leerMemo(lineas) : { numero: '', fecha: '', firmado: false, aplicaciones: [] }), archivo: nombre };
-      else if (a.tipo === 'oficio') a.oficio = { ...(a.texto ? carpetas.leerOficio(a.texto) : lineas ? carpetas.leerOficio(lineas.join('\n')) : {}), archivo: nombre };
-      else if (a.tipo === 'correo' && a.pdf) {
-        a.mensajes = carpetas.mensajes(a.pdf.entradas);
-        a.revision = carpetas.revisarCorreoAplicacion(a.mensajes);
-        const delCliente = a.mensajes.filter((m) => !carpetas.esDgac(m.correo)).map((m) => m.lineas.join('\n')).join('\n');
-        a.banco = carpetas.leerBancoTexto(delCliente);
-      } else if (a.tipo === 'correo' && a.texto) a.banco = carpetas.leerBancoTexto(a.texto);
-      if (a.tipo === 'correo' && !a.pdf && !a.texto) a.nota = 'Formato de correo que la app no lee: guárdalo como PDF (Imprimir > Guardar como PDF).';
+      const doc = await pdfTexto.abrir(new Uint8Array(await file.arrayBuffer()), inflar);
+      return doc.paginas.flatMap((p) => pdfTexto.lineas(p).map((l) => l.texto)).filter((t) => String(t).trim());
     } catch (err) {
       console.error(err);
-      a.nota = `No se pudo leer: ${err.message}`;
+      return [];
     }
+  }
+
+  /** Hojas de un Excel como tablas (las vacías se omiten). */
+  async function tablasExcel(file) {
+    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true, dense: true });
+    return wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: false })).filter((a) => a.length);
+  }
+
+  /** Lee con Claude: un texto (tabla o PDF con texto) o el archivo (imagen o PDF escaneado). */
+  async function leerConClaude(tipo, file, texto) {
+    const { datos } = texto ? await lectura.leerTexto(ACCION_ANT[tipo], texto) : await lectura.leer(ACCION_ANT[tipo], file);
+    return datos;
+  }
+
+  /**
+   * Lee un antecedente. Devuelve { tipo, nombre, via: 'local'|'claude', filas (mayor) | devengos | informe, nota }.
+   * Primero intenta leerlo en el navegador (Excel del Mayor Aux, PDF del sistema); si no, lo envía a Claude.
+   */
+  async function leerAntecedente(tipo, file) {
+    const a = { tipo, nombre: file.name, via: 'local', nota: '' };
+    const formato = carpetas.formato(file.name);
+    if (formato === 'otro') throw new Error(`"${file.name}": formato no soportado. Usa Excel, PDF o imagen.`);
+    let texto = '';
+    if (formato === 'excel') {
+      if (tipo === 'mayor') {
+        try {
+          const libro = await leerLibro(file);
+          a.filas = parser.parseAoa(leerHoja(libro, libro.elegida.nombre)).rows;
+          if (a.filas.length) return a;
+        } catch (err) { /* formato distinto: lo lee Claude */ }
+      }
+      const tablas = await tablasExcel(file);
+      if (tipo === 'devengo') {
+        a.devengos = tablas.flatMap(carpetas.devengoDesdeAoa);
+        if (a.devengos.length) return a;
+      } else if (tipo === 'informe') {
+        const inf = tablas.map(carpetas.informeDesdeAoa).find((x) => x.totalLeido);
+        if (inf) { a.informe = inf; return a; }
+      }
+      texto = tablas.map((t) => carpetas.aoaTexto(t)).join('\n\n');
+      if (!texto.trim()) throw new Error(`"${file.name}" no tiene datos.`);
+    } else if (formato === 'pdf') {
+      const lineas = await lineasPdf(file);
+      if (tipo === 'devengo') {
+        a.devengos = carpetas.leerDevengo(lineas);
+        if (a.devengos.length) return a;
+      } else if (tipo === 'informe' && lineas.some((l) => /INFORME DE DEUDA/i.test(l))) {
+        const inf = carpetas.leerInformeDeuda(lineas);
+        if (inf.totalLeido || inf.documentos.length) { a.informe = inf; return a; }
+      }
+      if (lineas.length >= 3) texto = lineas.join('\n');
+    }
+    a.via = 'claude';
+    const datos = await leerConClaude(tipo, file, texto);
+    if (tipo === 'mayor') a.filas = parser.parseAoa(carpetas.mayorDesdeLectura(datos)).rows;
+    else if (tipo === 'devengo') a.devengos = carpetas.devengoDesdeLectura(datos);
+    else a.informe = carpetas.informeDesdeLectura(datos);
+    if (datos.observaciones) a.nota = `Claude: ${datos.observaciones}`;
     return a;
   }
 
-  /** RUT del expediente: el del Mayor Aux o, si no hay, el del informe de deuda o del devengo. */
-  function rutAntecedente(a) {
-    if (a.filas && a.filas.length) return carpetas.rutClave(a.filas[0].rut, a.filas[0].dv);
-    if (a.informe && a.informe.rut) return carpetas.rutClave(a.informe.rut, a.informe.dv);
-    if (a.devengos && a.devengos.length) return carpetas.rutClave(a.devengos[0].rut, a.devengos[0].dv);
-    return '';
-  }
-
-  /** Agrupa los archivos por cliente: por la carpeta en que vienen y por el RUT de sus documentos. */
-  function agruparExpedientes(tipo, leidos) {
-    const porCarpeta = new Map();
-    for (const a of leidos) {
-      if (!porCarpeta.has(a.carpeta)) porCarpeta.set(a.carpeta, []);
-      porCarpeta.get(a.carpeta).push(a);
+  /** Arma un expediente por cliente (RUT del Mayor Aux) con sus devengos o informes de deuda. */
+  function armarExpedientes(tipo, leidos) {
+    const estado = tipo === 'aplicar' ? 'APLICAR' : 'DEVOLVER';
+    const mayores = leidos.filter((a) => a.tipo === 'mayor');
+    const filas = mayores.flatMap((a) => (a.filas || []).map((r) => ({ ...r, archivo: a.nombre })));
+    const clave = (x) => carpetas.rutClave(x.rut, x.dv);
+    const otros = leidos.filter((a) => a.tipo !== 'mayor');
+    const rutsOtros = new Set(otros.flatMap((a) => (a.devengos ? a.devengos.map(clave) : a.informe ? [clave(a.informe)] : [])).filter((k) => k !== SIN_RUT));
+    let ruts = [...new Set(filas.map(clave))];
+    if (ruts.length > 1 && rutsOtros.size) {
+      const comunes = ruts.filter((r) => rutsOtros.has(r));
+      if (comunes.length) ruts = comunes;
     }
-    const porRut = new Map();
-    const sueltos = [];
-    for (const [carpeta, lista] of porCarpeta) {
-      const rut = lista.map(rutAntecedente).find(Boolean);
-      if (!rut) { sueltos.push(...lista); continue; }
-      if (!porRut.has(rut)) porRut.set(rut, { tipo, rut, carpetas: [], archivos: [] });
-      const e = porRut.get(rut);
-      e.carpetas.push(carpeta);
-      e.archivos.push(...lista);
-    }
-    // Archivos sin RUT (correos, imágenes): si hay un solo cliente, son suyos.
-    if (porRut.size === 1) { [...porRut.values()][0].archivos.push(...sueltos); sueltos.length = 0; }
-    const expedientes = [...porRut.values()].map((e) => {
-      const de = (t) => e.archivos.filter((a) => a.tipo === t);
-      const mayores = de('mayor').filter((a) => rutAntecedente(a) === e.rut);
-      const otrosMayores = de('mayor').filter((a) => rutAntecedente(a) !== e.rut);
-      const filas = mayores.length ? mayores[0].filas : [];
-      const estado = tipo === 'aplicar' ? 'APLICAR' : 'DEVOLVER';
-      return {
-        ...e,
-        razon: (filas[0] && filas[0].razon) || '',
-        filas: filas.map((r) => ({ ...r, estado, categoria: estado })),
-        mayores: mayores.map((a) => a.nombre),
-        otrosMayores: otrosMayores.map((a) => a.nombre),
-        informes: de('informe').map((a) => a.informe).filter(Boolean),
-        devengos: de('devengo').flatMap((a) => a.devengos || []),
-        memos: de('memo').map((a) => a.memo),
-        oficios: de('oficio').map((a) => a.oficio),
-        correos: de('correo').filter((a) => a.revision).map((a) => ({ ...a.revision, archivo: a.nombre, pdf: a.pdf })),
-        bancos: [...de('oficio').map((a) => ({ ...a.oficio, origen: a.nombre })), ...de('correo').filter((a) => a.banco).map((a) => ({ ...a.banco, origen: a.nombre }))],
-        imagenes: de('imagen'),
+    if (ruts.length > 15) throw new Error(`El Mayor Aux tiene ${ruts.length} clientes: sube el Mayor Aux del cliente (o un ${tipo === 'aplicar' ? 'devengo' : 'informe de deuda'} con su RUT).`);
+    const unico = ruts.length === 1;
+    const delCliente = (rut, k) => (unico ? k === SIN_RUT || k === rut : k === rut);
+    return ruts.map((rut) => {
+      const propias = filas.filter((r) => clave(r) === rut);
+      const e = {
+        tipo, rut,
+        razon: (propias[0] && propias[0].razon) || '',
+        filas: propias.map((r) => ({ ...r, estado, categoria: estado })),
+        mayores: [...new Set(propias.map((r) => r.archivo))],
+        archivos: leidos,
+        devengos: otros.flatMap((a) => a.devengos || []).filter((d) => delCliente(rut, clave(d))),
+        informes: otros.map((a) => a.informe).filter((i) => i && delCliente(rut, clave(i))),
         checks: [],
       };
+      if (tipo === 'aplicar') {
+        e.otrosRuts = [...new Set(otros.flatMap((a) => a.devengos || []).map(clave).filter((k) => k !== SIN_RUT && k !== rut && !ruts.includes(k)))];
+      }
+      return e;
     });
-    return { expedientes, sueltos };
   }
 
-  /** Reglas de negocio de cada expediente; deja las tarjetas listas (casillas, datos bancarios). */
+  /** Reglas de negocio de cada expediente; deja las tarjetas listas (documentos a aplicar, casillas). */
   function revisarExpedientes() {
     const c = state.carpeta;
     for (const e of c.expedientes) {
       const grupos = (c.tipo === 'aplicar' ? state.memoGroups : state.devGroups).filter((g) => rutDe(g) === e.rut);
-      const saldo = grupos.reduce((s, g) => s + g.rows.reduce((t, r) => t + r.saldoInicial, 0), 0);
-      e.saldo = saldo;
-      e.checks = c.tipo === 'aplicar' ? carpetas.revisarAplicacion(e, saldo) : carpetas.revisarDevolucion(e, saldo, e.rut);
-      if (!e.mayores.length) e.checks.unshift({ nivel: 'error', texto: 'Falta el Mayor Aux (Excel) de este cliente.' });
-      if (e.mayores.length > 1) e.checks.push({ nivel: 'aviso', texto: `Hay ${e.mayores.length} Mayor Aux de este cliente: se usó "${e.mayores[0]}".` });
-      if (!grupos.length && e.mayores.length) e.checks.push({ nivel: 'aviso', texto: 'El Mayor Aux no tiene saldos acreedores pendientes.' });
-      if (c.tipo === 'devolver') {
+      e.saldo = grupos.reduce((s, g) => s + g.rows.reduce((t, r) => t + r.saldoInicial, 0), 0);
+      if (c.tipo === 'aplicar') {
+        e.checks = carpetas.revisarAplicacion(e);
+        const docs = e.devengos.filter((d) => d.saldo > 0).map((d) => ({ tipo: d.docto, numero: d.numero, monto: d.saldo }));
+        if (grupos.length && docs.length) {
+          aplicarDocumentos(grupos, { documentos: docs, rut_cliente: fmt.formatRut(e.rut.split('-')[0], e.rut.split('-')[1]), razon_social: e.razon }, null);
+          grupos[0].lectura.resumen = `Documentos a aplicar tomados del devengo (${docs.length}).`;
+        }
+      } else {
+        e.checks = carpetas.revisarDevolucion(e);
         const inf = e.informes[e.informes.length - 1];
-        if (inf && inf.total > 0) grupos.forEach((g) => g.rows.forEach((r) => { r.incluir = false; }));
-        const b = e.bancos.find((x) => x.numeroCuenta || x.banco);
-        if (b) {
-          grupos.forEach((g) => {
-            g.banco = extraccion.aplicarBanco(g.banco, { tipo_cuenta: b.tipoCuenta, numero_cuenta: b.numeroCuenta, banco: b.banco, correos: b.correos });
-            g.bancoDecision = 'carpeta';
-          });
-          e.checks.push({ nivel: 'aviso', texto: `Datos bancarios tomados de "${b.origen}": ${[b.tipoCuenta, b.numeroCuenta && `N° ${b.numeroCuenta}`, b.banco].filter(Boolean).join(' · ')}. Verifícalos antes de descargar.` });
-        } else if (!e.imagenes.length) e.checks.push({ nivel: 'aviso', texto: 'La carpeta no trae datos bancarios: usa los guardados del cliente o "Leer datos bancarios (imagen)".' });
+        if (!inf || inf.total > 0) grupos.forEach((g) => g.rows.forEach((r) => { r.incluir = false; }));
+        if (inf && inf.total === 0 && grupos.length && !grupos.some((g) => conDatos(g.banco))) {
+          e.checks.push({ nivel: 'aviso', texto: 'Completa los datos bancarios del cliente en la tarjeta (o usa "Leer datos bancarios (imagen)").' });
+        }
       }
+      if (!grupos.length && e.mayores.length) e.checks.push({ nivel: 'aviso', texto: 'El Mayor Aux no tiene saldos acreedores pendientes para este cliente.' });
     }
   }
 
@@ -1077,9 +1052,9 @@
     const v = carpetas.veredicto(state.carpeta.tipo, e.checks);
     const icono = { ok: '✔', aviso: '⚠', error: '✖' };
     return `<div class="carpeta">
-        <div class="carpeta-head"><b>Antecedentes de la carpeta</b>${e.carpetas.filter(Boolean).length ? ` <span class="muted">· ${esc(e.carpetas.filter(Boolean).join(', '))}</span>` : ''} <span class="veredicto ${v.clase}">${esc(v.texto)}</span></div>
+        <div class="carpeta-head"><b>Antecedentes</b> <span class="veredicto ${v.clase}">${esc(v.texto)}</span></div>
         <ul class="checks">${e.checks.map((c) => `<li class="${c.nivel}"><span aria-hidden="true">${icono[c.nivel]}</span> ${esc(c.texto)}</li>`).join('')}</ul>
-        <details><summary>Archivos leídos (${e.archivos.length})</summary><ul class="archivos">${e.archivos.map((a) => `<li><b>${esc(TIPO_ANTECEDENTE[a.tipo] || a.tipo)}</b>: ${esc(a.ruta)}${a.nota ? ` <span class="muted">— ${esc(a.nota)}</span>` : ''}</li>`).join('')}</ul></details>
+        <details><summary>Archivos leídos (${e.archivos.length})</summary><ul class="archivos">${e.archivos.map((a) => `<li><b>${esc(NOMBRE_ANT[a.tipo])}</b>: ${esc(a.nombre)} <span class="muted">— ${a.via === 'claude' ? 'leído con Claude' : 'leído en el navegador'}${a.nota ? `. ${esc(a.nota)}` : ''}</span></li>`).join('')}</ul></details>
       </div>`;
   }
 
@@ -1096,23 +1071,55 @@
     state.copia = null;
   }
 
-  /** Lee una carpeta (o archivos sueltos) de aplicación o devolución y deja listas las tarjetas. */
-  async function cargarCarpeta(tipo, lista) {
+  /** Lista de archivos subidos en cada casilla y estado del botón "Generar caso". */
+  function renderSubidos(tipo) {
+    const zona = document.querySelector(`[data-carpeta="${tipo}"]`);
+    for (const k of ANTECEDENTES[tipo]) {
+      const caja = zona.querySelector(`[data-antecedente="${k}"]`);
+      caja.classList.toggle('listo', subidos[tipo][k].length > 0);
+      caja.querySelector('[data-lista]').innerHTML = subidos[tipo][k].map((f, i) =>
+        `<li>${esc(f.name)} <button class="link" data-quitar="${i}" title="Quitar este archivo">Quitar</button></li>`).join('');
+    }
+    zona.querySelector('[data-generar]').disabled = !ANTECEDENTES[tipo].every((k) => subidos[tipo][k].length);
+  }
+
+  function agregarArchivos(tipo, k, files) {
+    const nuevos = [...files].filter((f) => !carpetas.ignorar(f.name));
+    const malos = nuevos.filter((f) => carpetas.formato(f.name) === 'otro');
+    const lista = subidos[tipo][k];
+    for (const f of nuevos) if (!malos.includes(f) && !lista.some((x) => x.name === f.name && x.size === f.size)) lista.push(f);
+    const estado = document.querySelector(`[data-carpeta="${tipo}"] [data-carpeta-estado]`);
+    estado.innerHTML = malos.length ? `<span class="neg">No se agregaron (formato no soportado, usa Excel, PDF o imagen): ${esc(malos.map((f) => f.name).join(', '))}.</span>` : '';
+    renderSubidos(tipo);
+  }
+
+  /** Lee los antecedentes subidos y deja listas las tarjetas del caso a aplicar o a devolver. */
+  async function generarCaso(tipo) {
     const ctx = tipo === 'aplicar' ? 'carpeta-aplicar' : 'carpeta-devolver';
     const zona = document.querySelector(`[data-carpeta="${tipo}"]`);
     const estado = zona.querySelector('[data-carpeta-estado]');
-    const archivos = lista.filter(({ file, ruta }) => !carpetas.ignorar(ruta || file.name));
-    if (!archivos.length || !confirmarReemplazo(ctx)) return;
+    const boton = zona.querySelector('[data-generar]');
+    if (!confirmarReemplazo(ctx)) return;
     limpiarCarpetas();
-    estado.textContent = `Leyendo ${archivos.length} archivo(s)…`;
-    await pausa();
+    boton.disabled = true;
+    const archivos = ANTECEDENTES[tipo].flatMap((k) => subidos[tipo][k].map((file) => ({ k, file })));
     try {
       const leidos = [];
-      for (const a of archivos) leidos.push(await leerAntecedente(a));
-      const { expedientes, sueltos } = agruparExpedientes(tipo, leidos);
+      const errores = [];
+      for (const [i, { k, file }] of archivos.entries()) {
+        estado.textContent = `Leyendo ${NOMBRE_ANT[k]}: "${file.name}" (${i + 1} de ${archivos.length})…`;
+        await pausa();
+        try {
+          leidos.push(await leerAntecedente(k, file));
+        } catch (err) {
+          console.error(err);
+          errores.push(`${NOMBRE_ANT[k]} "${file.name}": ${err.message}`);
+        }
+      }
+      const expedientes = armarExpedientes(tipo, leidos);
       const filas = expedientes.flatMap((e) => e.filas);
       if (!filas.length) {
-        throw new Error(`No se encontró el Mayor Aux (Excel) en los archivos subidos: es la base para preparar la ${tipo === 'aplicar' ? 'aplicación' : 'devolución'}.`);
+        throw new Error(`No se pudieron leer los ingresos anticipados del Mayor Aux: es la base para preparar la ${tipo === 'aplicar' ? 'aplicación' : 'devolución'}.${errores.length ? ` ${errores.join(' · ')}` : ''}`);
       }
       state.carpeta = { tipo, expedientes, porRut: new Map(expedientes.map((e) => [e.rut, e])) };
       limpiarMensual();
@@ -1121,101 +1128,41 @@
       usarFilas(filas, true, ctx);
       revisarExpedientes();
       renderTodo();
-      const clientes = expedientes.map((e) => `${e.razon || e.rut} (${e.archivos.length} archivo${e.archivos.length === 1 ? '' : 's'})`).join(', ');
-      estado.innerHTML = `<span class="ok">✔</span> Se leyeron ${leidos.length} archivo(s) de ${expedientes.length} cliente(s): ${esc(clientes)}. Revisa los antecedentes en cada tarjeta.`
-        + (sueltos.length ? `<br><span class="neg">No se pudo asociar a un cliente: ${esc(sueltos.map((a) => a.ruta).join(', '))}. Súbelos dentro de la carpeta del cliente.</span>` : '');
-      await leerImagenesCarpeta(tipo, zona.querySelector('[data-carpeta-lectura]'));
+      const clientes = expedientes.map((e) => e.razon || e.rut).join(', ');
+      estado.innerHTML = `<span class="ok">✔</span> Caso ${tipo === 'aplicar' ? 'a aplicar' : 'a devolver'} listo para ${esc(clientes)}. Revisa los antecedentes en la tarjeta antes de descargar.`
+        + (errores.length ? `<br><span class="neg">No se pudo leer: ${esc(errores.join(' · '))}</span>` : '');
     } catch (err) {
       console.error(err);
       estado.innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`;
+    } finally {
+      renderSubidos(tipo);
     }
-  }
-
-  /**
-   * Lectura automática con Claude: en aplicaciones, la tabla de documentos del correo que el cliente autorizó
-   * (o las imágenes de la carpeta); en devoluciones, las imágenes con datos bancarios.
-   */
-  async function leerImagenesCarpeta(tipo, aviso) {
-    const pendientes = [];
-    for (const e of state.carpeta.expedientes) {
-      if (tipo === 'aplicar') {
-        const correo = e.correos.find((c) => c.autorizacion && c.imagenes.length);
-        const fuentes = [
-          ...(correo ? correo.imagenes.map((im) => ({ nombre: `${correo.archivo} (imagen de la página ${im.pagina})`, blob: () => imagenPdf(correo.pdf.doc, im.num) })) : []),
-          ...e.imagenes.map((a) => ({ nombre: a.nombre, blob: async () => a.file })),
-        ];
-        if (fuentes.length) pendientes.push({ e, fuentes });
-      } else if (e.imagenes.length) pendientes.push({ e, fuentes: e.imagenes.map((a) => ({ nombre: a.nombre, blob: async () => a.file })) });
-    }
-    if (!pendientes.length) return;
-    const tab = tipo === 'aplicar' ? '#tab-memos' : '#tab-devoluciones';
-    await conLectura(aviso, document.querySelectorAll(`${tab} [data-img], ${tab} [data-download], #btn-zip, #btn-zip-dev, #btn-img-memos`), async () => {
-      for (const { e, fuentes } of pendientes) {
-        const grupos = (tipo === 'aplicar' ? state.memoGroups : state.devGroups).filter((g) => rutDe(g) === e.rut);
-        if (!grupos.length) continue;
-        for (const f of fuentes) {
-          try {
-            const blob = await f.blob();
-            if (tipo === 'aplicar') {
-              const { datos, imagen } = await lectura.leer('leer_documentos', blob);
-              if (!(datos.documentos || []).length) continue;
-              grupos.forEach((g) => g.rows.forEach((r) => { if (!r.aplicaciones.some((x) => x.docto || x.monto)) r.aplicaciones = []; }));
-              aplicarDocumentos(grupos, datos, imagen);
-              grupos[0].lectura.resumen = `Se leyeron ${datos.documentos.length} documento(s) de ${f.nombre}.`;
-              e.checks.push(...carpetas.verificarDocumentos(datos.documentos, e.informes, e.devengos));
-              if (!e.correos.some((c) => c.autorizacion)) e.checks.push({ nivel: 'aviso', texto: `Documentos leídos de "${f.nombre}": verifica en la imagen que el cliente autoriza la aplicación.` });
-            } else {
-              const { datos, imagen } = await lectura.leer('leer_banco', blob);
-              if (!datos.contiene_datos_bancarios) continue;
-              grupos.forEach((g) => { g.banco = extraccion.aplicarBanco(g.banco, datos); g.bancoDecision = 'imagen'; });
-              grupos[0].lectura = { imagen, resumen: `Datos bancarios leídos de ${f.nombre}.`, avisos: extraccion.avisosBanco(datos, grupos[0]) };
-            }
-            break;
-          } catch (err) {
-            console.error(err);
-            e.checks.push({ nivel: 'aviso', texto: `No se pudo leer "${f.nombre}" con Claude: ${err.message} Completa los datos a mano o usa el botón de la tarjeta.` });
-            break;
-          }
-        }
-      }
-      renderTodo();
-    });
-  }
-
-  /** Archivos soltados en la zona: recorre las carpetas arrastradas. */
-  function archivosDeDrop(dt) {
-    const entradas = [...(dt.items || [])].map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
-    if (!entradas.length) return Promise.resolve([...dt.files].map((file) => ({ file, ruta: file.name })));
-    const out = [];
-    const recorrer = async (entry) => {
-      if (entry.isFile) out.push({ file: await new Promise((res, rej) => entry.file(res, rej)), ruta: entry.fullPath.replace(/^\//, '') });
-      else if (entry.isDirectory) {
-        const lector = entry.createReader();
-        for (;;) {
-          const lote = await new Promise((res, rej) => lector.readEntries(res, rej));
-          if (!lote.length) break;
-          for (const e of lote) await recorrer(e);
-        }
-      }
-    };
-    return entradas.reduce((p, e) => p.then(() => recorrer(e)), Promise.resolve()).then(() => out);
   }
 
   function iniciarCarpetas() {
     document.querySelectorAll('[data-carpeta]').forEach((zona) => {
       const tipo = zona.dataset.carpeta;
-      zona.querySelectorAll('input[type="file"]').forEach((inp) => inp.addEventListener('change', (e) => {
-        const lista = [...e.target.files].map((file) => ({ file, ruta: file.webkitRelativePath || file.name }));
-        e.target.value = '';
-        cargarCarpeta(tipo, lista);
-      }));
-      zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('over'); });
-      zona.addEventListener('dragleave', () => zona.classList.remove('over'));
-      zona.addEventListener('drop', (e) => {
-        e.preventDefault();
-        zona.classList.remove('over');
-        archivosDeDrop(e.dataTransfer).then((lista) => cargarCarpeta(tipo, lista));
+      zona.querySelectorAll('[data-antecedente]').forEach((caja) => {
+        const k = caja.dataset.antecedente;
+        caja.querySelector('input[type="file"]').addEventListener('change', (e) => {
+          agregarArchivos(tipo, k, e.target.files);
+          e.target.value = '';
+        });
+        caja.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-quitar]');
+          if (!b) return;
+          subidos[tipo][k].splice(Number(b.dataset.quitar), 1);
+          renderSubidos(tipo);
+        });
+        caja.addEventListener('dragover', (e) => { e.preventDefault(); caja.classList.add('over'); });
+        caja.addEventListener('dragleave', () => caja.classList.remove('over'));
+        caja.addEventListener('drop', (e) => {
+          e.preventDefault();
+          caja.classList.remove('over');
+          agregarArchivos(tipo, k, e.dataTransfer.files);
+        });
       });
+      zona.querySelector('[data-generar]').addEventListener('click', () => generarCaso(tipo));
     });
     window.addEventListener('ipe:vista', (e) => mostrarContexto(e.detail));
     mostrarContexto(Navegacion.actual());
@@ -1224,12 +1171,14 @@
   // ---------- actualizar "Gestión realizada" desde el Excel de un responsable ----------
   const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   const act = { destino: null, origen: null, res: null };
+  const RESPONSABLE_DEFECTO = 'Yanina';
 
   /** Hojas del libro que tienen las columnas indicadas (según sus primeras filas). */
   function hojasCon(libro, claves) {
     return libro.hojas.filter((h) => {
       const c = parser.columnas(h.inicio);
-      return c && claves.every((k) => c[k] !== undefined);
+      const tiene = (k) => (k === 'gestion' ? c.gestionMes !== undefined || c.gestion !== undefined : c[k] !== undefined);
+      return c && claves.every(tiene);
     }).map((h) => h.nombre);
   }
 
@@ -1262,7 +1211,7 @@
       const claves = tipo === 'destino' ? ['responsable', 'gestion'] : ['gestion'];
       const hojas = hojasCon(libro, claves);
       if (!hojas.length) {
-        throw new Error(`"${file.name}" no tiene una hoja con las columnas ${tipo === 'destino' ? 'Responsable y ' : ''}Gestión realizada.`);
+        throw new Error(`"${file.name}" no tiene una hoja con las columnas ${tipo === 'destino' ? 'Responsable y ' : ''}"Gestión realizada durante el mes …".`);
       }
       // Hoja por defecto: la que la app elegiría como hoja de trabajo, si sirve; si no, la primera que sirva.
       const nombre = hojas.includes(libro.elegida.nombre) ? libro.elegida.nombre : hojas[0];
@@ -1284,7 +1233,7 @@
     act.res = null;
     $('act-resultado').hidden = true;
     if (!act.destino || !act.origen) {
-      $('act-estado').textContent = act.destino ? 'Ahora selecciona el Excel actualizado (2).' : act.origen ? 'Ahora selecciona el Excel por actualizar (1).' : '';
+      $('act-estado').textContent = act.destino ? 'Ahora selecciona el Excel actualizado.' : act.origen ? 'Ahora selecciona el Excel sin actualizar.' : '';
       return;
     }
     try {
@@ -1295,15 +1244,16 @@
       const previo = $('act-resp').value;
       let elegido = previo && lista.some((r) => r.nombre === previo) ? previo : lista[0].nombre;
       if (elegirResponsable) {
-        const delOrigen = actualizacion.responsables(O.rows)[0];
-        const enDestino = delOrigen && lista.find((r) => actualizacion.normNombre(r.nombre) === actualizacion.normNombre(delOrigen.nombre));
+        // Por defecto Yanina; si no está, el responsable principal del Excel actualizado.
+        const buscar = (n) => n && lista.find((r) => actualizacion.normNombre(r.nombre) === actualizacion.normNombre(n));
+        const enDestino = buscar(RESPONSABLE_DEFECTO) || buscar((actualizacion.responsables(O.rows)[0] || {}).nombre);
         if (enDestino) elegido = enDestino.nombre;
       }
       $('act-resp').innerHTML = lista.map((r) => `<option value="${esc(r.nombre)}" ${r.nombre === elegido ? 'selected' : ''}>${esc(r.nombre)} (${r.n})</option>`).join('');
       $('act-resp-wrap').hidden = false;
 
       const res = actualizacion.emparejar(D.rows, O.rows, elegido);
-      act.res = { ...res, col: D.col, responsable: elegido };
+      act.res = { ...res, col: D.col, titulo: D.titulo || O.titulo, responsable: elegido };
       renderAct();
     } catch (err) {
       console.error(err);
@@ -1319,11 +1269,11 @@
       ? `<p><b>${items.length}</b> ${titulo}${nota ? ` ${nota}` : ''}: ${items.map((x) => `fila ${fila(x).fila} (${esc(fila(x).razon)}, ${doc(x)})`).join('; ')}.</p>`
       : '');
     $('act-resumen').innerHTML =
-      `<p><b>${r.cambios.length}</b> de ${r.total} registros de <b>${esc(r.responsable)}</b> se actualizarán en la columna ${r.col} ("Gestión realizada") de la hoja "${esc(act.destino.hoja)}".` +
+      `<p><b>${r.cambios.length}</b> de ${r.total} registros de <b>${esc(r.responsable)}</b> se actualizarán en la columna ${r.col} ("${esc(r.titulo || 'Gestión realizada')}") de la hoja "${esc(act.destino.hoja)}".` +
       `${r.iguales.length ? ` ${r.iguales.length} ya estaban al día.` : ''}</p>` +
       lista('no están en el Excel actualizado y quedan como estaban', r.sinPar) +
       lista('tienen el mismo documento repetido sin poder distinguirlo por comprobante y quedan como estaban', r.ambiguos) +
-      lista('tienen la Gestión realizada vacía en el Excel actualizado y quedan como estaban', r.vacios);
+      lista('tienen esa columna vacía en el Excel actualizado y quedan como estaban', r.vacios);
     $('act-resumen').className = `notice ${r.sinPar.length || r.ambiguos.length || r.vacios.length ? '' : 'ok-notice'}`;
     $('act-tabla').innerHTML = r.cambios.length
       ? `<table><thead><tr><th class="n">Fila</th><th>Empresa</th><th>Documento</th><th>Último paso antes</th><th>Último paso actualizado</th></tr></thead><tbody>${
@@ -1331,7 +1281,8 @@
           `<td>${esc(parser.ultimaGestion(c.antes)) || '<span class="muted">(vacío)</span>'}</td><td title="${esc(c.nuevo)}">${esc(parser.ultimaGestion(c.nuevo))}</td></tr>`).join('')
       }</tbody></table>`
       : '';
-    $('act-descargar').disabled = $('act-usar').disabled = !r.cambios.length;
+    $('act-descargar').disabled = !r.cambios.length;
+    $('act-usar').disabled = false;
     $('act-estado').textContent = '';
     $('act-resultado').hidden = false;
   }
@@ -1350,20 +1301,29 @@
     const base = act.destino.file.name.replace(/\.xls[xm]$/i, '');
     const ext = (act.destino.file.name.match(/\.xls[xm]$/i) || ['.xlsx'])[0];
     const nombre = `${base} - Gestión actualizada ${r.responsable} ${hoyISO()}${ext}`;
-    saveAs(blob, nombre);
     return new File([blob], nombre, { type: XLSX_MIME });
   }
 
+  /**
+   * cargar = false: descarga el Excel resultante. cargar = true: genera los casos con él (memos y devoluciones)
+   * solo con los registros del responsable; si no hubo cambios, usa el Excel sin actualizar tal cual.
+   */
   async function descargarAct(cargar) {
-    $('act-estado').textContent = 'Generando el Excel actualizado…';
+    $('act-estado').textContent = cargar ? 'Generando los casos…' : 'Generando el Excel actualizado…';
     await pausa();
     try {
-      const file = await generarAct();
-      $('act-estado').innerHTML = `<span class="ok">✔</span> Se descargó "${esc(file.name)}" con ${act.res.cambios.length} registros actualizados.`;
-      if (cargar) {
-        Navegacion.ir('ingresos/aplicaciones');
-        await handleFile(file);
+      const r = act.res;
+      const file = r.cambios.length ? await generarAct() : act.destino.file;
+      if (!cargar) {
+        saveAs(file, file.name);
+        $('act-estado').innerHTML = `<span class="ok">✔</span> Se descargó "${esc(file.name)}" con ${r.cambios.length} registros actualizados.`;
+        return;
       }
+      state.respPreferido = r.responsable;
+      state.archivoAct = r.cambios.length ? file : null;
+      await handleFile(file);
+      $('act-estado').innerHTML = `<span class="ok">✔</span> Casos generados con "${esc(file.name)}" (${r.cambios.length} registros actualizados), solo con los registros de <b>${esc(r.responsable)}</b>.`;
+      $('contenido').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
       console.error(err);
       $('act-estado').innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`;
@@ -1376,15 +1336,19 @@
     $('modo-web').hidden = local;
     loadConfig();
     loadHistoriales();
-    $('archivo').addEventListener('change', (e) => handleFile(e.target.files[0]));
+    $('archivo').addEventListener('change', (e) => { state.respPreferido = null; handleFile(e.target.files[0]); });
     const drop = $('carga');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handleFile(e.dataTransfer.files[0]); });
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); state.respPreferido = null; handleFile(e.dataTransfer.files[0]); });
 
     document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => elegirPestana(b)));
     iniciarCarpetas();
 
+    $('cfg-resp').addEventListener('change', (e) => {
+      state.responsable = e.target.value;
+      usarFilas(state.rowsBase, state.tieneEstado);
+    });
     $('act-destino').addEventListener('change', (e) => cargarArchivoAct('destino', e.target.files[0]));
     $('act-origen').addEventListener('change', (e) => cargarArchivoAct('origen', e.target.files[0]));
     $('act-hoja').addEventListener('change', (e) => { act.destino.hoja = e.target.value; revisarAct(false); });

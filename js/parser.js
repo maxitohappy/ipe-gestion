@@ -30,6 +30,8 @@
     doctoAplicar: ['DOCTOAPLICAR', 'DOCTOAAPLICAR', 'DOCUMENTOAAPLICAR'],
     montoAplicar: ['MONTOAPLICAR', 'MONTOAAPLICAR'],
   };
+  // Columnas cuyo nombre cambia: "Gestión realizada durante el mes Diciembre", "… el mes Febrero", etc.
+  const PREFIJOS = { gestionMes: /^GESTIONREALIZADADURANTE/ };
   // MIS APUNTES no es obligatoria: sin ella se muestran resumen y alertas, pero no memos ni devoluciones.
   const REQUIRED = ['rut', 'dv', 'razon', 'doc', 'nro', 'saldo'];
   const NOMBRES = { rut: 'COD. AUX.', dv: 'DV', razon: 'RAZÓN SOCIAL', doc: 'DOC.', nro: 'NRO.', saldo: 'SALDO', estado: 'MI GESTION' };
@@ -79,6 +81,10 @@
       const i = headers.findIndex((x) => names.includes(x));
       if (i >= 0) idx[key] = i;
     }
+    for (const [key, re] of Object.entries(PREFIJOS)) {
+      const i = headers.findIndex((x) => re.test(x));
+      if (i >= 0) idx[key] = i;
+    }
     return idx;
   }
 
@@ -112,9 +118,9 @@
     detectarNaturaleza(aoaInicio, h, idx);
     const faltan = REQUIRED.filter((k) => idx[k] === undefined).map((k) => NOMBRES[k]);
     // Columnas propias de la hoja de trabajo (no del mayor contable): sirven para desempatar.
-    const trabajo = ['estado', 'tipoIpe', 'responsable', 'justificacion', 'gestion', 'naturaleza', 'doctoAplicar', 'montoAplicar']
+    const trabajo = ['estado', 'gestionMes', 'tipoIpe', 'responsable', 'justificacion', 'gestion', 'naturaleza', 'doctoAplicar', 'montoAplicar']
       .filter((k) => idx[k] !== undefined).length;
-    return { valida: faltan.length === 0, tieneEstado: idx.estado !== undefined, trabajo, faltan };
+    return { valida: faltan.length === 0, tieneEstado: idx.estado !== undefined || idx.gestionMes !== undefined, trabajo, faltan };
   }
 
   /**
@@ -149,11 +155,13 @@
       const razon = str(get('razon'));
       if (!rut && !razon) continue;
       const naturaleza = str(get('naturaleza')).toUpperCase();
+      // La columna central es "Gestión realizada durante el mes …"; sin ella se usa MI GESTION.
+      const estado = idx.gestionMes !== undefined ? str(get('gestionMes')) : str(get('estado'));
       const saldo = Math.abs(fmt.toNumber(get('saldo')));
       rows.push({
         fila: r + 1, // número de fila en Excel
-        estado: str(get('estado')),
-        categoria: categoria(get('estado')),
+        estado,
+        categoria: categoria(estado),
         tipoIpe: str(get('tipoIpe')),
         responsable: str(get('responsable')),
         cf: str(get('cf')),
@@ -183,7 +191,9 @@
       rows,
       filaEncabezado: h,
       columnas: idx,
-      tieneEstado: idx.estado !== undefined,
+      tieneEstado: idx.estado !== undefined || idx.gestionMes !== undefined,
+      // Encabezado tal como viene (ej. "Gestión realizada durante el mes Diciembre").
+      tituloGestionMes: idx.gestionMes !== undefined ? str(aoa[h][idx.gestionMes]) : '',
       tieneTipo: idx.tipoIpe !== undefined,
       tieneColumnasAplicar: idx.doctoAplicar !== undefined && idx.montoAplicar !== undefined,
     };
