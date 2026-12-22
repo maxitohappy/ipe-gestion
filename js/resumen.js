@@ -7,23 +7,26 @@
 })(typeof self !== 'undefined' ? self : this, function (fmt) {
   const nombre = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
 
+  const GESTIONADAS = new Set(['APLICAR', 'DEVOLVER', 'FINALIZADO']);
+
   /**
-   * Empresas contadas por razón social. "Pendientes" son las que no tienen IPE en Memos (APLICAR) ni en
-   * Devoluciones; equivale a total − memos − devoluciones cuando ninguna empresa está en ambas listas.
-   * El listado incluye solo los ingresos anticipados de las empresas pendientes, con su categoría (bandera).
+   * Empresas (total) se cuentan por razón social sin los registros FINALIZADO. Las "pendientes" se agrupan por
+   * RUT y son las que tienen algún ingreso cuya gestión del mes no dice APLICAR, DEVOLVER ni FINALIZADO.
+   * El listado incluye solo esos ingresos, con su categoría (bandera).
    */
   function compute(rows, memoGroups, devGroups, hoy = new Date()) {
-    const total = new Set(rows.map((r) => nombre(r.razon)));
+    const vigentes = rows.filter((r) => r.categoria !== 'FINALIZADO');
+    const total = new Set(vigentes.map((r) => nombre(r.razon)));
     const enMemos = new Set(memoGroups.map((g) => nombre(g.razon)));
     const enDev = new Set(devGroups.map((g) => nombre(g.razon)));
-    const gestionada = (r) => enMemos.has(nombre(r.razon)) || enDev.has(nombre(r.razon));
-    const pendientes = new Set([...total].filter((n) => !enMemos.has(n) && !enDev.has(n)));
+    const pendientesRows = vigentes.filter((r) => !GESTIONADAS.has(r.categoria));
+    const pendientes = new Set(pendientesRows.map((r) => String(r.rut ?? '').trim() || nombre(r.razon)));
     return {
       empresasTotal: total.size,
       empresasMemos: enMemos.size,
       empresasDevoluciones: enDev.size,
       empresasPendientes: pendientes.size,
-      listado: rows.filter((r) => !gestionada(r)).map((r) => ({ ...r, bandera: fmt.bandera(r.fecha, hoy) })),
+      listado: pendientesRows.map((r) => ({ ...r, bandera: fmt.bandera(r.fecha, hoy) })),
     };
   }
 

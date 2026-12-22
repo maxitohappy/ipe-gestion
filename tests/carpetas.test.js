@@ -20,19 +20,6 @@ const INFORME_CON_DEUDA = [
 ];
 const INFORME_SIN_DEUDA = ['INFORME DE DEUDA AL31/12/2026', 'CLIENTE OTRA EMPRESA S.A.', 'RUT 22222222 - 2', 'RESUMEN', 'TOTAL Monto Reajuste Interés Iva Total', '0 0 0 0 0'];
 
-test('clasifica los antecedentes por su texto y, si no hay texto, por su nombre', () => {
-  assert.equal(carpetas.clasificar('x.pdf', INFORME_CON_DEUDA.join('\n')), 'informe');
-  assert.equal(carpetas.clasificar('x.pdf', 'DEPARTAMENTO FINANZAS Devengaciones'), 'devengo');
-  assert.equal(carpetas.clasificar('x.pdf', 'M E M O R A N D O N° 14/2/1/2026'), 'memo');
-  assert.equal(carpetas.clasificar('x.docx', 'OF. (O) Nº___/\nOBJ.:Solicita efectuar devolución'), 'oficio');
-  assert.equal(carpetas.clasificar('x.pdf', 'El jue, 26 nov 2026 a las 10:24, Ana (<ana@empresa.cl>) escribió:'), 'correo');
-  assert.equal(carpetas.clasificar('MEMO EMPRESA.doc', ''), 'memo');
-  assert.equal(carpetas.clasificar('captura.png', ''), 'imagen');
-  assert.equal(carpetas.clasificar('otro.pdf', 'texto cualquiera'), 'otro');
-  assert.ok(carpetas.ignorar('carpeta/~$MEMO.docx'));
-  assert.ok(!carpetas.ignorar('carpeta/MEMO.docx'));
-});
-
 test('informe de deuda: documentos, secciones y total del resumen', () => {
   const inf = carpetas.leerInformeDeuda(INFORME_CON_DEUDA);
   assert.equal(inf.fecha, '02/12/2026');
@@ -52,107 +39,91 @@ test('devengo: documento, saldo y estado', () => {
   assert.deepEqual(d, [{ rut: '11111111', dv: '1', razon: 'EMPRESA FICTICIA', docto: 'FEE', numero: '472911', emision: '10/11/2026', vencimiento: '27/11/2026', devengado: 251390, saldo: 251390, estado: 'AUTORIZADA' }]);
 });
 
-test('memo ya emitido: número, fecha, firma y tabla de aplicaciones', () => {
-  const m = carpetas.leerMemo(['M E M O R A N D O N° 14/2/999/2026', 'Santiago, 3 de diciembre de 2026', 'EFE 40000 $26 Abonar FEE 472911 $26', 'Documento firmado con Firma Electrónica Avanzada']);
-  assert.equal(m.numero, '14/2/999/2026');
-  assert.equal(m.fecha, '3 de diciembre de 2026');
-  assert.ok(m.firmado);
-  assert.deepEqual(m.aplicaciones, [{ doc: 'EFE', nro: '40000', monto: 26, docto: 'Abonar FEE 472911', montoAplicar: 26 }]);
+test('formato del archivo y archivos que no se leen', () => {
+  assert.equal(carpetas.formato('MAYOR AUX.xlsx'), 'excel');
+  assert.equal(carpetas.formato('DEVENGO FEE 1.PDF'), 'pdf');
+  assert.equal(carpetas.formato('captura.png'), 'imagen');
+  assert.equal(carpetas.formato('oficio.docx'), 'otro');
+  assert.ok(carpetas.ignorar('carpeta/~$MAYOR.xlsx'));
+  assert.ok(!carpetas.ignorar('carpeta/MAYOR.xlsx'));
+  assert.deepEqual(carpetas.separarRut('11.111.111-k'), { rut: '11111111', dv: 'K' });
+  assert.deepEqual(carpetas.separarRut(11111111, 1), { rut: '11111111', dv: '1' });
 });
 
-test('oficio y correos: datos bancarios del cliente (sin correos de la DGAC)', () => {
-  const o = carpetas.leerOficio('REF.:Correo electrónico de ana@dgac.gob.cl de fecha 26.11.2026\nCorresponde a transferencia Banco Chile el día 10-07-2026\nDatos para devolución\nTipo Cuenta:Cuenta Corriente\nNúmero de Cuenta:5900603\nBanco:Santander\nCorreo electrónico:pagos@empresa.cl\nSaluda a Ud.,');
-  assert.deepEqual({ ...o }, { tipoCuenta: 'Cuenta Corriente', numeroCuenta: '5900603', banco: 'Santander', correos: ['pagos@empresa.cl'], referencia: 'Correo electrónico de ana@dgac.gob.cl de fecha 26.11.2026' });
-  const b = carpetas.leerBancoTexto('Les envío los datos: cuenta vista N° 12-345-678 del Banco Estado. Avisar a tesoreria@empresa.cl y ana@dgac.gob.cl');
-  assert.equal(b.tipoCuenta, 'Cuenta Vista');
-  assert.equal(b.numeroCuenta, '12-345-678');
-  assert.equal(b.banco, 'Estado');
-  assert.deepEqual(b.correos, ['tesoreria@empresa.cl']);
+test('devengo e informe de deuda en Excel', () => {
+  const dev = carpetas.devengoDesdeAoa([
+    ['Devengaciones'],
+    ['RUT', 'Razón Social', 'Docto', 'Número', 'Emisión', 'Vencimiento', 'Devengado', 'Saldo', 'Estado'],
+    ['11.111.111-1', 'EMPRESA FICTICIA', 'FEE', 472911, new Date(2026, 10, 10), '27/11/2026', 251390, 251390, 'AUTORIZADA'],
+    ['11.111.111-1', 'EMPRESA FICTICIA', 'ND', 55236, '', '', 2455, 0, 'PAGADA'],
+    ['', '', '', '', '', 'TOTAL', 253845, 251390, ''],
+  ]);
+  assert.equal(dev.length, 2);
+  assert.deepEqual(dev[0], { rut: '11111111', dv: '1', razon: 'EMPRESA FICTICIA', docto: 'FEE', numero: '472911', emision: '10-11-2026', vencimiento: '27-11-2026', devengado: 251390, saldo: 251390, estado: 'AUTORIZADA' });
+  const inf = carpetas.informeDesdeAoa([
+    ['INFORME DE DEUDA AL 02/12/2026'], ['RUT 11.111.111-1'],
+    ['Unidad', 'N° Docto', 'T/D', 'F. Vcto', 'Monto', 'Total'],
+    [1101, 55236, 'ND', '30-11-2026', 2455, 2455],
+    ['TOTAL', '', '', '', 2455, 2455],
+  ]);
+  assert.equal(carpetas.rutClave(inf.rut, inf.dv), '11111111-1');
+  assert.equal(inf.fecha, '02/12/2026');
+  assert.equal(inf.documentos.length, 1);
+  assert.equal(inf.total, 2455);
+  assert.ok(inf.totalLeido);
 });
 
-/** Hilo de correo impreso desde Gmail (del más reciente al más antiguo), con la tabla como imagen. */
-const HILO = [
-  { texto: '2/12/26, 11:20 Correo de Dirección General de Aeronautica Civil - Re: Saldo a Favor' },
-  { texto: 'Analista Uno <analista@dgac.gob.cl>' },
-  { texto: 'Jefa Dos <jefa@dgac.gob.cl> 2 de diciembre de 2026 a las 10:19' },
-  { texto: 'Para: Analista Uno <analista@dgac.gob.cl>' },
-  { texto: 'Buen día, de acuerdo a lo conversado, favor gestionar memo de aplicación.' },
-  { texto: 'El jue, 26 nov 2026 a las 10:24, Cliente Tres (<cliente@empresa.cl>) escribió:' },
-  { texto: 'Estimada, agradezco la información. Autorizo la aplicación del saldo a favor de $19.930 a los documentos pendientes de pago.' },
-  { imagen: { num: 9, ancho: 90, alto: 30 } }, // logo de la firma: no es la tabla
-  { texto: 'On Wed, 25 Nov 2026 at 14:25, Analista Uno <analista@dgac.gob.cl> wrote:' },
-  { texto: 'Junto con saludar, se informa que tiene un saldo a favor de $19.930. Se agradecerá nos autorice a aplicar dicho monto a los siguientes documentos.' },
-  { imagen: { num: 27, ancho: 515, alto: 390 } },
-  { texto: 'El lun, 24 ago 2026 a las 15:28, Cliente Tres (<cliente@empresa.cl>) escribió:' },
-  { texto: 'Autorizo la aplicación del monto al total facturado.' },
-  { imagen: { num: 35, ancho: 294, alto: 325 } },
-  { texto: 'https://mail.google.com/mail/u/0/?ik=abc 2/4' },
-];
-
-test('correo de aplicación: autorización más reciente del cliente, monto, solicitud y su tabla', () => {
-  const msgs = carpetas.mensajes(HILO);
-  assert.deepEqual(msgs.map((m) => m.correo), ['jefa@dgac.gob.cl', 'cliente@empresa.cl', 'analista@dgac.gob.cl', 'cliente@empresa.cl']);
-  const r = carpetas.revisarCorreoAplicacion(msgs);
-  assert.equal(r.autorizacion.correo, 'cliente@empresa.cl');
-  assert.equal(r.autorizacion.monto, 19930);
-  assert.match(r.autorizacion.frase, /^Autorizo la aplicación del saldo a favor de \$19\.930/);
-  assert.equal(r.solicitud.saldo, 19930);
-  assert.deepEqual(r.imagenes.map((i) => i.num), [27]);
-  assert.match(r.instruccion.frase, /gestionar memo de aplicación/);
-  assert.equal(r.rechazo, null);
+test('lecturas de Claude: Mayor Aux como tabla del Excel IPE, devengo e informe', () => {
+  const parser = require('../js/parser.js');
+  const aoa = carpetas.mayorDesdeLectura({
+    rut_cliente: '11.111.111-1', razon_social: 'EMPRESA FICTICIA',
+    movimientos: [
+      { cf: '51', doc: 'efe', nro: '100', tipo: 'I', comprob: '7', fecha: '05-01-2026', glosa: 'Pago', debe: 0, haber: 500, saldo: 500, naturaleza: 'ACREEDOR' },
+      { cf: '51', doc: 'EFE', nro: '101', tipo: 'I', comprob: '8', fecha: '06-01-2026', glosa: '', debe: 20, haber: 0, saldo: -20, naturaleza: '' },
+    ],
+  });
+  const { rows } = parser.parseAoa(aoa);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].rutFmt, '11.111.111-1');
+  assert.equal(rows[0].doc, 'EFE');
+  assert.equal(rows[0].saldo, 500);
+  assert.equal(rows[1].naturaleza, 'DEUDOR');
+  const dev = carpetas.devengoDesdeLectura({ documentos: [{ rut: '11111111-1', razon_social: 'X', docto: 'fee', numero: 'N° 472911', emision: '', vencimiento: '', devengado: 10, saldo: 10, estado: '' }] });
+  assert.equal(dev[0].numero, '472911');
+  assert.equal(dev[0].docto, 'FEE');
+  const inf = carpetas.informeDesdeLectura({ rut_cliente: '22.222.222-2', cliente: 'Y', fecha: '', documentos: [], total_deuda: 0, observaciones: '' });
+  assert.equal(inf.total, 0);
+  assert.ok(inf.totalLeido);
+  assert.match(carpetas.aoaTexto([['a', 'b;c'], ['', ''], [new Date(2026, 0, 2), 3]]), /^a;b c\n02-01-2026;3$/);
 });
 
-test('correo sin autorización o con rechazo', () => {
-  const sin = carpetas.revisarCorreoAplicacion(carpetas.mensajes([{ texto: 'El lun, 1 dic 2026 a las 9:00, Cliente (<c@empresa.cl>) escribió:' }, { texto: 'Recibido, lo reviso.' }]));
-  assert.equal(sin.autorizacion, null);
-  const no = carpetas.revisarCorreoAplicacion(carpetas.mensajes([{ texto: 'El lun, 1 dic 2026 a las 9:00, Cliente (<c@empresa.cl>) escribió:' }, { texto: 'No autorizo la aplicación. Solicito la devolución del saldo.' }]));
-  assert.equal(no.autorizacion, null);
-  assert.ok(no.rechazo);
-  const checks = carpetas.revisarAplicacion({ tipo: 'aplicar', correos: [no], informes: [], devengos: [], memos: [], imagenes: [] }, 100);
-  assert.equal(carpetas.veredicto('aplicar', checks).clase, 'error');
-});
-
-test('aplicación: autorización y diferencia con el saldo del Mayor Aux', () => {
-  const r = carpetas.revisarCorreoAplicacion(carpetas.mensajes(HILO));
-  const checks = carpetas.revisarAplicacion({ tipo: 'aplicar', correos: [r], informes: [], devengos: [], memos: [{ numero: '', archivo: 'MEMO.doc' }, { numero: '', archivo: 'MEMO.pdf' }], imagenes: [] }, 19922);
-  assert.equal(checks[0].nivel, 'ok');
-  assert.ok(checks.some((c) => c.nivel === 'aviso' && /diferencia \$ 8/.test(c.texto)));
-  assert.equal(checks.filter((c) => /ya incluye un memo/.test(c.texto)).length, 1, 'el mismo memo en .doc y .pdf avisa una vez');
-  assert.equal(carpetas.veredicto('aplicar', checks).texto, 'Lista para aplicar · revisar avisos');
-  const sinCorreo = carpetas.revisarAplicacion({ tipo: 'aplicar', correos: [], informes: [], devengos: [], memos: [], imagenes: [] }, 100);
-  assert.equal(sinCorreo[0].nivel, 'error');
+test('aplicación: devengo con saldo contra el Mayor Aux', () => {
+  const devengos = [
+    { docto: 'FEE', numero: '472911', saldo: 19000 },
+    { docto: 'ND', numero: '55236', saldo: 0 },
+  ];
+  const ok = carpetas.revisarAplicacion({ rut: '11111111-1', mayores: ['MAYOR.xlsx'], devengos, saldo: 19000 });
+  assert.equal(carpetas.veredicto('aplicar', ok).texto, 'Lista para aplicar · revisar avisos');
+  assert.ok(ok.some((c) => /Sin saldo en el devengo.*ND 55236/.test(c.texto)));
+  const sobra = carpetas.revisarAplicacion({ rut: '11111111-1', mayores: ['MAYOR.xlsx'], devengos: devengos.slice(0, 1), saldo: 19922 });
+  assert.ok(sobra.some((c) => c.nivel === 'aviso' && /quedan \$ 922 sin aplicar/.test(c.texto)));
+  const exacta = carpetas.revisarAplicacion({ rut: '11111111-1', mayores: ['MAYOR.xlsx'], devengos: devengos.slice(0, 1), saldo: 19000 });
+  assert.equal(carpetas.veredicto('aplicar', exacta).texto, 'Lista para aplicar');
+  const sinDevengo = carpetas.revisarAplicacion({ rut: '11111111-1', mayores: ['MAYOR.xlsx'], devengos: [], saldo: 100 });
+  assert.equal(carpetas.veredicto('aplicar', sinDevengo).texto, 'Faltan antecedentes');
 });
 
 test('devolución: procede solo si el informe de deuda está en $0', () => {
-  const base = { tipo: 'devolver', devengos: [], memos: [], oficios: [] };
-  const procede = carpetas.revisarDevolucion({ ...base, informes: [carpetas.leerInformeDeuda(INFORME_SIN_DEUDA)] }, 22557, '22222222-2');
+  const base = { mayores: ['MAYOR.xlsx'], saldo: 22557 };
+  const procede = carpetas.revisarDevolucion({ ...base, rut: '22222222-2', informes: [carpetas.leerInformeDeuda(INFORME_SIN_DEUDA)] });
   assert.equal(carpetas.veredicto('devolver', procede).texto, 'Procede devolución');
-  const conDeuda = carpetas.revisarDevolucion({ ...base, informes: [carpetas.leerInformeDeuda(INFORME_CON_DEUDA)] }, 100, '11111111-1');
+  const conDeuda = carpetas.revisarDevolucion({ ...base, rut: '11111111-1', informes: [carpetas.leerInformeDeuda(INFORME_CON_DEUDA)] });
   assert.equal(carpetas.veredicto('devolver', conDeuda).texto, 'No procede la devolución');
   assert.match(conDeuda[0].texto, /deuda por \$ 263\.684/);
-  const sinInforme = carpetas.revisarDevolucion({ ...base, informes: [] }, 100, '11111111-1');
+  const sinInforme = carpetas.revisarDevolucion({ ...base, rut: '11111111-1', informes: [] });
   assert.equal(carpetas.veredicto('devolver', sinInforme).texto, 'Faltan antecedentes');
-  const otroRut = carpetas.revisarDevolucion({ ...base, informes: [carpetas.leerInformeDeuda(INFORME_SIN_DEUDA)] }, 100, '11111111-1');
+  const otroRut = carpetas.revisarDevolucion({ ...base, rut: '11111111-1', informes: [carpetas.leerInformeDeuda(INFORME_SIN_DEUDA)] });
   assert.ok(otroRut.some((c) => c.nivel === 'error' && /otro RUT/.test(c.texto)));
-});
-
-test('documentos del correo contra el informe de deuda', () => {
-  const inf = carpetas.leerInformeDeuda(INFORME_CON_DEUDA);
-  const a = carpetas.verificarDocumentos([
-    { tipo: 'FE', numero: '472911', monto: 251390 },
-    { tipo: 'FE', numero: '999999', monto: 1000 },
-    { tipo: 'ND', numero: '55236', monto: 9999 },
-  ], [inf], []);
-  assert.deepEqual(a.map((x) => x.nivel), ['ok', 'aviso', 'aviso']);
-  assert.match(a[0].texto, /FE 472911/);
-  assert.match(a[1].texto, /FE 999999 no aparece en el informe de deuda/);
-  assert.match(a[2].texto, /ND 55236: el correo indica \$ 9\.999 y el informe de deuda \$ 2\.455/);
-});
-
-test('carpeta de cada archivo según su ruta', () => {
-  assert.equal(carpetas.carpetaDe('Aplicacion Empresa/correo.pdf'), 'Aplicacion Empresa');
-  assert.equal(carpetas.carpetaDe('Todas/Cliente 1/correo.pdf'), 'Todas/Cliente 1');
-  assert.equal(carpetas.carpetaDe('correo.pdf'), '');
 });
 
 // ---------- lector de PDF ----------

@@ -179,3 +179,8 @@ input[type="search"] { font: inherit; color: var(--text); background: var(--surf
 .carpeta details summary { cursor: pointer; color: var(--muted); }
 .archivos { margin: 6px 0 0; padding-left: 18px; }
 @media (prefers-color-scheme: dark) { .veredicto.aviso, .checks li.aviso span { color: #e3b341; } }
+.antecedentes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; width: 100%; max-width: 900px; }
+.antecedente { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 12px; border-radius: 8px; }
+.antecedente .archivos { align-self: stretch; text-align: left; font-size: 13px; }
+.antecedente .archivos:empty { display: none; }
+.antecedente.listo { border-color: var(--ok); }

@@ -1,19 +1,22 @@
-// Navegación entre vistas: Inicio › Sección › Opción. La vista se guarda en la URL (#ingresos/actualizar),
+// Navegación entre vistas: Inicio › Sección › Opción. La vista se guarda en la URL (#ingresos/aplicaciones),
 // así funcionan el botón "atrás" del navegador y los enlaces directos.
 (function (root) {
   const VISTAS = {
     inicio: { titulo: 'Inicio' },
     ingresos: { titulo: 'Gestión de ingresos', padre: 'inicio' },
-    'ingresos/actualizar': { titulo: 'Actualizar gestión realizada', padre: 'ingresos' },
-    'ingresos/aplicaciones': { titulo: 'Aplicaciones y devoluciones', padre: 'ingresos' },
+    'ingresos/aplicaciones': { titulo: 'Gestión del mes: aplicaciones y devoluciones', padre: 'ingresos' },
     'ingresos/carpetas': { titulo: 'Carpetas externas', padre: 'ingresos' },
     'ingresos/carpetas/aplicaciones': { titulo: 'Aplicaciones', padre: 'ingresos/carpetas' },
     'ingresos/carpetas/devoluciones': { titulo: 'Devoluciones', padre: 'ingresos/carpetas' },
     ventas: { titulo: 'Ventas', padre: 'inicio' },
   };
 
+  // Rutas antiguas que ahora son parte de otra vista.
+  const ALIAS = { 'ingresos/actualizar': 'ingresos/aplicaciones' };
+
   function actual() {
-    const v = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    const v = ALIAS[h] || h;
     return VISTAS[v] ? v : 'inicio';
   }
 
